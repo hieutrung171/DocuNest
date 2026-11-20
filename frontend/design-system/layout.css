@@ -1,0 +1,248 @@
+/**
+ * DocuNest Layout System Rules & Classes
+ * Optimized for Next.js App Router (app/layout.tsx & app/dashboard/layout.tsx)
+ */
+
+/* 1. App Shell Layout (Collapsible Sidebar + Sticky Header + Main Workspace) */
+.dms-app-layout {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-family-sans);
+}
+
+/* Sidebar Navigation */
+.dms-sidebar {
+  width: var(--layout-sidebar-width);
+  height: 100%;
+  background-color: var(--bg-sidebar);
+  border-right: 1px solid var(--border-default);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  transition: width var(--duration-normal) var(--ease-standard);
+  z-index: var(--z-sidebar);
+}
+
+.dms-sidebar.collapsed {
+  width: var(--layout-sidebar-collapsed-width);
+}
+
+.dms-sidebar-header {
+  height: var(--layout-header-height);
+  padding: 0 var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.dms-sidebar-nav {
+  flex: 1;
+  padding: var(--space-3) var(--space-2);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.dms-sidebar-footer {
+  padding: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+/* Workspace Main Body */
+.dms-workspace {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Sticky App Header */
+.dms-header {
+  height: var(--layout-header-height);
+  background-color: var(--bg-header);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-default);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-6);
+  z-index: var(--z-header);
+}
+
+/* Sub-header Breadcrumb Bar */
+.dms-breadcrumb-bar {
+  height: var(--layout-breadcrumb-height);
+  padding: 0 var(--space-6);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  font-size: var(--font-size-sm);
+}
+
+/* Workspace Content Area */
+.dms-content-wrapper {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+.dms-main-view {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* File Inspector / Details Drawer (Right-hand side) */
+.dms-inspector {
+  width: var(--layout-inspector-width);
+  height: 100%;
+  border-left: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  overflow-y: auto;
+  padding: var(--space-6);
+  flex-shrink: 0;
+  transition: transform var(--duration-normal) var(--ease-standard);
+  z-index: var(--z-inspector);
+}
+
+.dms-inspector.closed {
+  transform: translateX(100%);
+  display: none;
+}
+
+/* 2. File Explorer Display Modes */
+
+/* Grid Mode: Auto-fill responsive cards */
+.dms-file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--space-4);
+}
+
+/* Table / List Mode */
+.dms-table-container {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  overflow-x: auto;
+  box-shadow: var(--shadow-xs);
+}
+
+.dms-file-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: var(--font-size-sm);
+}
+
+.dms-file-table th {
+  background-color: var(--bg-canvas);
+  color: var(--text-muted);
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-default);
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky-table-header);
+}
+
+.dms-file-table td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
+.dms-file-table tr {
+  transition: background-color var(--duration-fast) var(--ease-standard);
+  cursor: pointer;
+}
+
+.dms-file-table tr:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.dms-file-table tr.selected {
+  background-color: var(--color-primary-subtle);
+}
+
+/* 3. Drag and Drop Zone */
+.dms-dropzone {
+  border: 2px dashed var(--color-primary-400);
+  background-color: var(--color-primary-subtle);
+  border-radius: var(--radius-xl);
+  padding: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  text-align: center;
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-standard);
+}
+
+.dms-dropzone:hover,
+.dms-dropzone.drag-active {
+  border-color: var(--color-cta);
+  background-color: var(--color-cta-subtle);
+  transform: scale(1.005);
+}
+
+/* 4. Responsive Breakpoints */
+@media (max-width: 1024px) {
+  .dms-inspector {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    box-shadow: var(--shadow-xl);
+  }
+}
+
+@media (max-width: 768px) {
+  .dms-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    transform: translateX(-100%);
+    box-shadow: var(--shadow-xl);
+  }
+
+  .dms-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .dms-header {
+    padding: 0 var(--space-4);
+  }
+
+  .dms-main-view {
+    padding: var(--space-4);
+  }
+
+  .dms-file-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: var(--space-3);
+  }
+}

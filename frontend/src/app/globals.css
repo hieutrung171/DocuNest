@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Import DocuNest Design System Tokens & Base Rules */
+@import '../../design-system/tokens.css';
+@import '../../design-system/layout.css';
+@import '../../design-system/components.css';
+
+/* Custom Global Tweaks */
+html, body {
+  height: 100%;
+}

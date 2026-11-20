@@ -1,0 +1,435 @@
+/**
+ * DocuNest UI Component Styling & Micro-interactions
+ * Adheres strictly to ui-ux-pro-max guidelines (no emojis as icons, 4.5:1 contrast, smooth transitions)
+ */
+
+/* ==========================================================================
+   1. BUTTON SYSTEM
+   ========================================================================== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+  border-radius: var(--radius-md);
+  padding: 0.625rem 1.125rem;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: all var(--duration-fast) var(--ease-standard);
+}
+
+.btn:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Primary CTA Button (Upload, Save, Create) */
+.btn-cta {
+  background-color: var(--color-cta);
+  color: var(--text-inverse);
+  box-shadow: 0 1px 3px rgba(249, 115, 22, 0.3);
+}
+
+.btn-cta:hover {
+  background-color: var(--color-cta-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(249, 115, 22, 0.35);
+}
+
+.btn-cta:active {
+  background-color: var(--color-cta-active);
+  transform: translateY(0);
+}
+
+.btn-cta:focus-visible {
+  box-shadow: var(--shadow-cta-focus);
+}
+
+/* Primary Brand Button (Confirm, Navigate, Share) */
+.btn-primary {
+  background-color: var(--color-primary);
+  color: var(--text-inverse);
+  box-shadow: 0 1px 3px rgba(13, 148, 136, 0.3);
+}
+
+.btn-primary:hover {
+  background-color: var(--color-primary-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(13, 148, 136, 0.35);
+}
+
+.btn-primary:active {
+  background-color: var(--color-primary-active);
+  transform: translateY(0);
+}
+
+/* Secondary Button (Outline, Filter, Cancel) */
+.btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+}
+
+.btn-secondary:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+/* Ghost Button (Icons, Inline Actions) */
+.btn-ghost {
+  background-color: transparent;
+  color: var(--text-secondary);
+}
+
+.btn-ghost:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+/* Danger Button (Delete, Revoke Access) */
+.btn-danger {
+  background-color: var(--color-danger);
+  color: var(--text-inverse);
+}
+
+.btn-danger:hover {
+  background-color: #dc2626;
+  transform: translateY(-1px);
+}
+
+/* Icon-Only Buttons */
+.btn-icon {
+  padding: 0.5rem;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--duration-fast) var(--ease-standard);
+}
+
+.btn-icon:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   2. INPUT FIELDS & SEARCH
+   ========================================================================== */
+.form-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.form-label {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-secondary);
+}
+
+.form-input {
+  width: 100%;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 0.5rem 0.875rem;
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.form-input::placeholder {
+  color: var(--text-disabled);
+}
+
+.form-input:focus {
+  outline: none;
+  border-color: var(--color-primary-500);
+  box-shadow: var(--shadow-focus);
+}
+
+/* Omnisearch Bar in Header */
+.dms-search-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  padding: 0.375rem 0.75rem;
+  width: 100%;
+  max-width: 440px;
+  transition: all var(--duration-fast) var(--ease-standard);
+}
+
+.dms-search-bar:focus-within {
+  background-color: var(--bg-surface);
+  border-color: var(--color-primary-500);
+  box-shadow: var(--shadow-focus);
+}
+
+.dms-search-input {
+  border: none;
+  background: transparent;
+  width: 100%;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+
+.dms-search-input:focus {
+  outline: none;
+}
+
+.dms-kbd-shortcut {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-2xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  padding: 2px 6px;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   3. FILE CARD (Grid View Component)
+   ========================================================================== */
+.dms-file-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  position: relative;
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-standard);
+  user-select: none;
+}
+
+.dms-file-card:hover {
+  border-color: var(--color-primary-300);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.dms-file-card.selected {
+  border-color: var(--color-primary-500);
+  background-color: var(--color-primary-subtle);
+  box-shadow: 0 0 0 2px var(--color-primary-500);
+}
+
+.dms-file-preview {
+  height: 120px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-canvas);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.dms-file-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dms-file-name {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dms-file-meta {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ==========================================================================
+   4. FILE FORMAT BADGES
+   ========================================================================== */
+.file-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  line-height: 1.2;
+}
+
+.badge-pdf {
+  color: var(--file-pdf);
+  background-color: var(--file-pdf-bg);
+  border: 1px solid var(--file-pdf-border);
+}
+
+.badge-doc {
+  color: var(--file-doc);
+  background-color: var(--file-doc-bg);
+  border: 1px solid var(--file-doc-border);
+}
+
+.badge-xls {
+  color: var(--file-xls);
+  background-color: var(--file-xls-bg);
+  border: 1px solid var(--file-xls-border);
+}
+
+.badge-ppt {
+  color: var(--file-ppt);
+  background-color: var(--file-ppt-bg);
+  border: 1px solid var(--file-ppt-border);
+}
+
+.badge-img {
+  color: var(--file-img);
+  background-color: var(--file-img-bg);
+  border: 1px solid var(--file-img-border);
+}
+
+.badge-media {
+  color: var(--file-media);
+  background-color: var(--file-media-bg);
+  border: 1px solid var(--file-media-border);
+}
+
+.badge-zip {
+  color: var(--file-zip);
+  background-color: var(--file-zip-bg);
+  border: 1px solid var(--file-zip-border);
+}
+
+.badge-code {
+  color: var(--file-code);
+  background-color: var(--file-code-bg);
+  border: 1px solid var(--file-code-border);
+}
+
+/* ==========================================================================
+   5. NAVIGATION & TREE NODES
+   ========================================================================== */
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-standard);
+}
+
+.nav-item:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.nav-item.active {
+  background-color: var(--color-primary-subtle);
+  color: var(--color-primary-700);
+  font-weight: var(--font-weight-semibold);
+}
+
+[data-theme="dark"] .nav-item.active {
+  color: var(--color-primary-300);
+}
+
+/* ==========================================================================
+   6. MODAL & DIALOG OVERLAYS
+   ========================================================================== */
+.dms-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--z-overlay);
+  padding: var(--space-4);
+  animation: fadeIn var(--duration-fast) var(--ease-out);
+}
+
+.dms-modal {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  width: 100%;
+  max-width: 520px;
+  overflow: hidden;
+  animation: scaleIn var(--duration-fast) var(--ease-spring);
+  z-index: var(--z-modal);
+}
+
+.dms-modal-header {
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dms-modal-body {
+  padding: var(--space-6);
+}
+
+.dms-modal-footer {
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--border-subtle);
+  background-color: var(--bg-canvas);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}

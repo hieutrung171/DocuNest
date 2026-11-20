@@ -1,0 +1,7 @@
+# Monorepo root gitignore
+node_modules/
+.next/
+dist/
+build/
+.env*.local
+.DS_Store

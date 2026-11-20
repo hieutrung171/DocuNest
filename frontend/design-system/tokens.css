@@ -1,0 +1,319 @@
+/**
+ * DocuNest Design System - Tokens & Custom Properties
+ * Platform: Next.js + CSS
+ * Generated via ui-ux-pro-max design intelligence
+ */
+
+:root {
+  /* ==========================================================================
+     1. BRAND & THEME COLOR PALETTE (Light Mode Default)
+     ========================================================================== */
+  
+  /* Primary Brand: Teal (SaaS Productivity & Focus) */
+  --color-primary-50:  #f0fdfa;
+  --color-primary-100: #ccfbf1;
+  --color-primary-200: #99f6e4;
+  --color-primary-300: #5eead4;
+  --color-primary-400: #2dd4bf;
+  --color-primary-500: #14b8a6;
+  --color-primary-600: #0d9488; /* Core Brand Primary */
+  --color-primary-700: #0f766e;
+  --color-primary-800: #115e59;
+  --color-primary-900: #134e4a;
+  --color-primary-950: #042f2e;
+  
+  --color-primary: var(--color-primary-600);
+  --color-primary-hover: var(--color-primary-700);
+  --color-primary-active: var(--color-primary-800);
+  --color-primary-subtle: var(--color-primary-50);
+  --color-primary-border: var(--color-primary-200);
+
+  /* Secondary: Teal-Cyan (Highlights & Active Navigation states) */
+  --color-secondary: #14b8a6;
+  --color-secondary-hover: #0d9488;
+  --color-secondary-subtle: #f0fdfa;
+
+  /* CTA / Accent: High-energy Tangerine Orange (Upload, Key Actions, Alerts) */
+  --color-cta-50:  #fff7ed;
+  --color-cta-100: #ffedd5;
+  --color-cta-200: #fed7aa;
+  --color-cta-300: #fdba74;
+  --color-cta-400: #fb923c;
+  --color-cta-500: #f97316; /* Core CTA */
+  --color-cta-600: #ea580c;
+  --color-cta-700: #c2410c;
+  --color-cta-800: #9a3412;
+  --color-cta-900: #7c2d12;
+
+  --color-cta: var(--color-cta-500);
+  --color-cta-hover: var(--color-cta-600);
+  --color-cta-active: var(--color-cta-700);
+  --color-cta-subtle: var(--color-cta-50);
+
+  /* ==========================================================================
+     2. NEUTRALS & SURFACES (Light Mode)
+     ========================================================================== */
+  --bg-canvas: #f8fafc;        /* App outer canvas background (Slate 50) */
+  --bg-surface: #ffffff;       /* Cards, modals, main content panes */
+  --bg-surface-hover: #f1f5f9; /* Row/Card hover states */
+  --bg-surface-active: #e2e8f0;/* Pressed or selected row */
+  --bg-sidebar: #f8fafc;       /* Navigation sidebar */
+  --bg-header: rgba(255, 255, 255, 0.85); /* Sticky header with glass blur */
+  --bg-toolbar: #ffffff;
+
+  --border-subtle: #f1f5f9;
+  --border-default: #e2e8f0;   /* Borders for cards, dividers, inputs */
+  --border-strong: #cbd5e1;
+  --border-focus: var(--color-primary-500);
+
+  /* Text & Content */
+  --text-primary: #0f172a;     /* Headings and primary titles (Slate 900) */
+  --text-secondary: #475569;   /* Body text, descriptions (Slate 600) */
+  --text-muted: #64748b;       /* Metadata, captions, timestamps (Slate 500) */
+  --text-disabled: #94a3b8;    /* Disabled states (Slate 400) */
+  --text-inverse: #ffffff;     /* On dark buttons & dark backgrounds */
+  --text-brand: #0f766e;       /* Teal-tinted emphasis text */
+
+  /* ==========================================================================
+     3. SEMANTIC STATUS COLORS
+     ========================================================================== */
+  --color-success: #10b981;
+  --color-success-bg: #ecfdf5;
+  --color-success-border: #a7f3d0;
+  --color-success-text: #065f46;
+
+  --color-warning: #f59e0b;
+  --color-warning-bg: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-warning-text: #92400e;
+
+  --color-danger: #ef4444;
+  --color-danger-bg: #fef2f2;
+  --color-danger-border: #fecaca;
+  --color-danger-text: #991b1b;
+
+  --color-info: #3b82f6;
+  --color-info-bg: #eff6ff;
+  --color-info-border: #bfdbfe;
+  --color-info-text: #1e40af;
+
+  /* ==========================================================================
+     4. FILE FORMAT COLOR CODING (Document Management Specific)
+     ========================================================================== */
+  /* PDF Documents */
+  --file-pdf: #ef4444;
+  --file-pdf-bg: #fef2f2;
+  --file-pdf-border: #fee2e2;
+
+  /* Word / Text Docs */
+  --file-doc: #2563eb;
+  --file-doc-bg: #eff6ff;
+  --file-doc-border: #dbeafe;
+
+  /* Excel / Spreadsheets */
+  --file-xls: #10b981;
+  --file-xls-bg: #ecfdf5;
+  --file-xls-border: #d1fae5;
+
+  /* PowerPoint / Slides */
+  --file-ppt: #ea580c;
+  --file-ppt-bg: #fff7ed;
+  --file-ppt-border: #ffedd5;
+
+  /* Images (PNG, JPG, SVG, WebP) */
+  --file-img: #8b5cf6;
+  --file-img-bg: #f5f3ff;
+  --file-img-border: #ede9fe;
+
+  /* Media / Audio & Video */
+  --file-media: #ec4899;
+  --file-media-bg: #fdf2f8;
+  --file-media-border: #fce7f3;
+
+  /* Archives (ZIP, RAR, TAR) */
+  --file-zip: #64748b;
+  --file-zip-bg: #f8fafc;
+  --file-zip-border: #e2e8f0;
+
+  /* Code & Developer files (JSON, JS, PY, MD) */
+  --file-code: #0d9488;
+  --file-code-bg: #f0fdfa;
+  --file-code-border: #ccfbf1;
+
+  /* ==========================================================================
+     5. TYPOGRAPHY SCALE (Based on Plus Jakarta Sans + JetBrains Mono)
+     ========================================================================== */
+  --font-family-sans: var(--font-sans, 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  --font-family-mono: var(--font-mono, 'JetBrains Mono', 'Fira Code', Menlo, monospace);
+
+  --font-size-2xs: 0.6875rem; /* 11px - Micro badge, file extension */
+  --font-size-xs:  0.75rem;   /* 12px - Caption, timestamp, file size */
+  --font-size-sm:  0.875rem;  /* 14px - Table body, sidebar item, compact UI */
+  --font-size-base: 1rem;     /* 16px - Standard body, form inputs */
+  --font-size-md:   1.125rem; /* 18px - Sub-headings, modal titles */
+  --font-size-lg:   1.25rem;  /* 20px - Section titles */
+  --font-size-xl:   1.5rem;   /* 24px - Page headings (H2) */
+  --font-size-2xl:  1.75rem;  /* 28px - Primary view titles (H1) */
+  --font-size-3xl:  2.25rem;  /* 36px - Hero display */
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.625;
+
+  /* ==========================================================================
+     6. SPACING SCALE (4px Base / 8px Grid standard)
+     ========================================================================== */
+  --space-0:   0px;
+  --space-1:   0.25rem;  /* 4px  - Micro gap, badge padding */
+  --space-2:   0.5rem;   /* 8px  - Icon gap, inline element spacing */
+  --space-3:   0.75rem;  /* 12px - Compact card padding, button gap */
+  --space-4:   1rem;     /* 16px - Standard padding, regular gutter */
+  --space-5:   1.25rem;  /* 20px - Section sub-gap */
+  --space-6:   1.5rem;   /* 24px - Card padding, container gutter */
+  --space-8:   2rem;     /* 32px - Section spacing, dialog padding */
+  --space-10:  2.5rem;   /* 40px - Major division */
+  --space-12:  3rem;     /* 48px - Big section margins */
+  --space-16:  4rem;     /* 64px - Hero gutters */
+
+  /* ==========================================================================
+     7. RADIUS (Border Radius)
+     ========================================================================== */
+  --radius-xs: 4px;   /* Tag, micro badge */
+  --radius-sm: 6px;   /* Small button, input, menu item */
+  --radius-md: 8px;   /* Standard button, input field, file card */
+  --radius-lg: 12px;  /* Main card, dropdown menu, preview tile */
+  --radius-xl: 16px;  /* Dialog, modal, upload dropzone */
+  --radius-2xl: 24px; /* Floating pill navigation */
+  --radius-full: 9999px; /* Avatar, pill badges, toggle switch */
+
+  /* ==========================================================================
+     8. SHADOWS & ELEVATION
+     ========================================================================== */
+  --shadow-xs: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 1px 3px 0 rgba(15, 23, 42, 0.08), 0 1px 2px -1px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04);
+  --shadow-xl: 0 20px 25px -5px rgba(15, 23, 42, 0.1), 0 8px 10px -6px rgba(15, 23, 42, 0.06);
+  --shadow-floating: 0 25px 50px -12px rgba(15, 23, 42, 0.25);
+  --shadow-focus: 0 0 0 3px rgba(13, 148, 136, 0.25); /* Teal focus ring */
+  --shadow-cta-focus: 0 0 0 3px rgba(249, 115, 22, 0.25); /* Orange focus ring */
+
+  /* ==========================================================================
+     9. ANIMATIONS & MICRO-INTERACTIONS
+     ========================================================================== */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+
+  --duration-fast: 150ms;   /* Hover, active state, tooltips */
+  --duration-normal: 250ms; /* Dropdown open, card expand, tab switch */
+  --duration-slow: 350ms;   /* Modal open, sidebar slide */
+
+  /* ==========================================================================
+     10. LAYOUT METRICS (DocuNest Workspace Structure)
+     ========================================================================== */
+  --layout-header-height: 64px;
+  --layout-sidebar-width: 260px;
+  --layout-sidebar-collapsed-width: 72px;
+  --layout-inspector-width: 340px;
+  --layout-breadcrumb-height: 44px;
+  --layout-table-row-height: 48px;
+
+  /* ==========================================================================
+     11. Z-INDEX LAYERING
+     ========================================================================== */
+  --z-canvas: 0;
+  --z-sticky-table-header: 10;
+  --z-header: 100;
+  --z-sidebar: 200;
+  --z-dropdown: 300;
+  --z-inspector: 400;
+  --z-overlay: 500;
+  --z-modal: 600;
+  --z-popover: 700;
+  --z-toast: 800;
+  --z-tooltip: 900;
+}
+
+/* ==========================================================================
+   DARK MODE OVERRIDES ([data-theme="dark"] or prefers-color-scheme)
+   ========================================================================== */
+[data-theme="dark"],
+.dark {
+  --bg-canvas: #090d16;        /* Deep OLED Navy Canvas */
+  --bg-surface: #111827;       /* Card & dialog surface (Gray 900) */
+  --bg-surface-hover: #1f2937; /* Gray 800 */
+  --bg-surface-active: #374151;/* Gray 700 */
+  --bg-sidebar: #0b111e;       /* Darker sidebar pane */
+  --bg-header: rgba(17, 24, 39, 0.85);
+  --bg-toolbar: #111827;
+
+  --border-subtle: #1f2937;
+  --border-default: #374151;
+  --border-strong: #4b5563;
+
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-disabled: #475569;
+  --text-brand: #2dd4bf;
+
+  --color-primary-subtle: rgba(13, 148, 136, 0.15);
+  --color-primary-border: rgba(13, 148, 136, 0.4);
+  --color-cta-subtle: rgba(249, 115, 22, 0.15);
+
+  /* Status Colors in Dark Mode */
+  --color-success-bg: rgba(16, 185, 129, 0.15);
+  --color-success-border: rgba(16, 185, 129, 0.3);
+  --color-success-text: #34d399;
+
+  --color-warning-bg: rgba(245, 158, 11, 0.15);
+  --color-warning-border: rgba(245, 158, 11, 0.3);
+  --color-warning-text: #fbbf24;
+
+  --color-danger-bg: rgba(239, 68, 68, 0.15);
+  --color-danger-border: rgba(239, 68, 68, 0.3);
+  --color-danger-text: #f87171;
+
+  --color-info-bg: rgba(59, 130, 246, 0.15);
+  --color-info-border: rgba(59, 130, 246, 0.3);
+  --color-info-text: #60a5fa;
+
+  /* File Format Subtles in Dark Mode */
+  --file-pdf-bg: rgba(239, 68, 68, 0.15);
+  --file-pdf-border: rgba(239, 68, 68, 0.3);
+
+  --file-doc-bg: rgba(37, 99, 235, 0.15);
+  --file-doc-border: rgba(37, 99, 235, 0.3);
+
+  --file-xls-bg: rgba(16, 185, 129, 0.15);
+  --file-xls-border: rgba(16, 185, 129, 0.3);
+
+  --file-ppt-bg: rgba(234, 88, 12, 0.15);
+  --file-ppt-border: rgba(234, 88, 12, 0.3);
+
+  --file-img-bg: rgba(139, 92, 246, 0.15);
+  --file-img-border: rgba(139, 92, 246, 0.3);
+
+  --file-media-bg: rgba(236, 72, 153, 0.15);
+  --file-media-border: rgba(236, 72, 153, 0.3);
+
+  --file-zip-bg: rgba(100, 116, 139, 0.15);
+  --file-zip-border: rgba(100, 116, 139, 0.3);
+
+  --file-code-bg: rgba(13, 148, 136, 0.15);
+  --file-code-border: rgba(13, 148, 136, 0.3);
+
+  /* Shadows for Dark Mode */
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.6);
+  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.7);
+}
