@@ -5,3 +5,15 @@ dist/
 build/
 .env*.local
 .DS_Store
+# Python environments and generated files
+venv/
+.venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local secrets and uploaded files
+backend/.env
+backend/uploads/*
+!backend/uploads/.gitkeep
