@@ -4,4 +4,16 @@ node_modules/
 dist/
 build/
 .env*.local
+.env
 .DS_Store
+
+# Python & Backend
+backend/venv/
+backend/__pycache__/
+backend/*/__pycache__/
+backend/*/*/__pycache__/
+backend/*.db
+backend/*.sqlite3
+backend/chroma_db/
+backend/uploads/*
+!backend/uploads/.gitkeep
