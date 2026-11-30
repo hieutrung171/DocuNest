@@ -2,20 +2,17 @@
 
 import React, { useState, useEffect, useRef, use } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
-  BookOpen,
   Sparkles,
   MessageSquare,
   HelpCircle,
   Layers,
-  FileText,
-  Share2,
   Download,
-  MoreVertical,
-  Check,
-  ChevronRight,
-  GripVertical
+  AlertCircle,
+  X,
+  GripVertical,
 } from 'lucide-react';
 import type {
   Document,
@@ -23,8 +20,10 @@ import type {
   ChatMessage,
   QuizQuestion,
   Flashcard,
-  QuizDifficulty
+  QuizDifficulty,
 } from '@/types';
+import { useAuth } from '@/context/AuthContext';
+import { aiApi, documentsApi } from '@/lib/api';
 import { DocumentViewer } from '@/components/document-workspace/DocumentViewer';
 import { SummaryTab } from '@/components/document-workspace/SummaryTab';
 import { ChatRagTab } from '@/components/document-workspace/ChatRagTab';
@@ -32,473 +31,329 @@ import { QuizTab } from '@/components/document-workspace/QuizTab';
 import { FlashcardTab } from '@/components/document-workspace/FlashcardTab';
 import { DocumentViewerSkeleton } from '@/components/document-workspace/WorkspaceSkeletons';
 
-// Seed sample data for the document workspace
-const SAMPLE_DOCUMENT: Document = {
-  id: 'doc_1',
-  title: 'Giáo trình Giải thuật Sắp xếp và Tìm kiếm',
-  originalName: 'Giai-thuat-sap-xep-va-tim-kiem.pdf',
-  fileUrl: '/docs/sorting.pdf',
-  fileType: 'pdf',
-  fileSize: 4404019,
-  subjectId: 'subj_1',
-  aiStatus: 'ready',
-  processingProgress: 100,
-  metadata: {
-    pageCount: 42,
-    wordCount: 12450,
-    language: 'vi',
-    tableOfContents: [
-      { title: '1. Khái niệm và Bài toán Sắp xếp', page: 1, level: 1 },
-      { title: '2. Thuật toán QuickSort (Sắp xếp nhanh)', page: 4, level: 1 },
-      { title: '2.1. Phân hoạch Hoare và Lomuto', page: 6, level: 2 },
-      { title: '2.2. Phân tích độ phức tạp thời gian O(n log n)', page: 9, level: 2 },
-      { title: '3. Thuật toán MergeSort (Trộn)', page: 14, level: 1 },
-      { title: '4. Thuật toán Tìm kiếm Nhị phân (Binary Search)', page: 24, level: 1 },
-      { title: '5. So sánh hiệu năng thực nghiệm', page: 35, level: 1 },
-    ],
-  },
-  userId: 'user_1',
-  createdAt: '2026-11-10T08:30:00Z',
-  updatedAt: '2026-11-10T08:35:00Z',
-};
-
-const SAMPLE_SUMMARY: Summary = {
-  id: 'sum_1',
-  documentId: 'doc_1',
-  title: 'Tóm tắt: Thuật toán Sắp xếp và Tìm kiếm trong Cấu trúc Dữ liệu',
-  shortOverview:
-    'Tài liệu trình bày toàn diện về các giải thuật sắp xếp kinh điển gồm Quicksort, Mergesort, Heapsort và thuật toán Tìm kiếm Nhị phân. Trọng tâm nhấn mạnh vào phương pháp thiết kế Chia để trị (Divide and Conquer), kỹ thuật phân hoạch Lomuto/Hoare và phân tích tiệm cận thời gian O(n log n).',
-  bulletPoints: [
-    'Quicksort đạt hiệu năng trung bình O(n log n) với hằng số ẩn tối ưu, phụ thuộc chủ yếu vào chiến lược chọn phần tử chốt (Pivot).',
-    'Phân hoạch Hoare thực hiện ít hơn 3 lần số phép hoán vị so với Lomuto, thích hợp cho hệ thống cần tốc độ cao.',
-    'Trường hợp suy biến O(n²) của Quicksort có thể khắc phục hoàn toàn bằng kỹ thuật Randomized Pivot hoặc Median-of-three.',
-    'Mergesort đảm bảo thời gian O(n log n) trong mọi trường hợp nhưng đòi hỏi bộ nhớ phụ O(n).',
-    'Tìm kiếm nhị phân (Binary Search) có độ phức tạp O(log n), điều kiện tiên quyết là mảng phải được sắp xếp trước.',
-  ],
-  keyConcepts: [
-    {
-      term: 'Phân tử chốt (Pivot)',
-      definition: 'Giá trị làm ranh giới để phân chia mảng thành hai nửa nhỏ hơn và lớn hơn trong Quicksort.',
-      pageReference: 4,
-    },
-    {
-      term: 'Phân hoạch Hoare',
-      definition: 'Kỹ thuật hai con trỏ di chuyển từ hai đầu mảng vào tâm để đổi chỗ các cặp phần tử sai thứ tự.',
-      pageReference: 6,
-    },
-    {
-      term: 'Độ phức tạp O(n log n)',
-      definition: 'Tốc độ tiệm cận tối ưu cho các thuật toán sắp xếp dựa trên so sánh (Comparison Sort).',
-      pageReference: 9,
-    },
-    {
-      term: 'Tìm kiếm nhị phân',
-      definition: 'Thuật toán chia đôi không gian tìm kiếm sau mỗi bước so sánh với phần tử ở vị trí giữa.',
-      pageReference: 24,
-    },
-  ],
-  keywords: ['Quicksort', 'Hoare Partition', 'Divide and Conquer', 'Binary Search', 'Time Complexity'],
-  estimatedReadingMinutes: 4,
-  generatedByModel: 'gemini-1.5-pro',
-  version: 1,
-  createdAt: '2026-11-10T08:35:00Z',
-  updatedAt: '2026-11-10T08:35:00Z',
-};
-
-const SAMPLE_CHAT_MESSAGES: ChatMessage[] = [
-  {
-    id: 'msg_1',
-    conversationId: 'conv_1',
-    sender: 'assistant',
-    content:
-      'Xin chào! Tôi là Trợ lý học tập AI DocuNest. Tôi đã đọc xong toàn bộ 42 trang tài liệu này. Bạn có thể hỏi tôi bất kỳ nội dung nào hoặc chọn câu hỏi gợi ý bên dưới.',
-    createdAt: '2026-11-10T08:36:00Z',
-  },
-  {
-    id: 'msg_2',
-    conversationId: 'conv_1',
-    sender: 'user',
-    content: 'Khi nào Quicksort bị rơi vào trường hợp xấu nhất O(n²)?',
-    createdAt: '2026-11-10T08:37:00Z',
-  },
-  {
-    id: 'msg_3',
-    conversationId: 'conv_1',
-    sender: 'assistant',
-    content:
-      'Quicksort rơi vào trường hợp xấu nhất O(n²) khi phần tử chốt (Pivot) được chọn luôn là phần tử nhỏ nhất hoặc lớn nhất của mảng trong mọi lần phân hoạch đệ quy. Điều này thường xảy ra khi:\n\n1. Mảng đầu vào đã được sắp xếp sẵn (tăng dần hoặc giảm dần).\n2. Tất cả các phần tử trong mảng đều bằng nhau.\n3. Chiến lược chọn chốt chọn cố định phần tử đầu tiên hoặc cuối cùng của mảng.\n\nĐể khắc phục, tài liệu khuyến nghị sử dụng kỹ thuật chọn chốt ngẫu nhiên (Randomized Quicksort) hoặc chọn trung vị của 3 phần tử (Median of three).',
-    citations: [
-      {
-        id: 'cite_1',
-        documentId: 'doc_1',
-        documentTitle: 'Giáo trình Giải thuật Sắp xếp',
-        pageNumber: 9,
-        snippet: 'Trường hợp xấu nhất xảy ra khi chốt rơi vào giá trị cực trị liên tiếp, chiều sâu đệ quy đạt O(n).',
-        similarityScore: 0.94,
-      },
-      {
-        id: 'cite_2',
-        documentId: 'doc_1',
-        documentTitle: 'Giáo trình Giải thuật Sắp xếp',
-        pageNumber: 12,
-        snippet: 'Kỹ thuật chọn Pivot ngẫu nhiên hoặc Median-of-three giúp giảm xác suất suy biến xuống xấp xỉ 0.',
-        similarityScore: 0.91,
-      },
-    ],
-    createdAt: '2026-11-10T08:37:05Z',
-  },
-];
-
-const SAMPLE_QUIZ_QUESTIONS: QuizQuestion[] = [
-  {
-    id: 'q_1',
-    subjectId: 'subj_1',
-    documentId: 'doc_1',
-    question: 'Độ phức tạp thời gian trung bình (Average Case) của thuật toán Quicksort là bao nhiêu?',
-    options: [
-      { id: 'opt_a', text: 'O(n)', isCorrect: false },
-      { id: 'opt_b', text: 'O(n log n)', isCorrect: true },
-      { id: 'opt_c', text: 'O(n²)', isCorrect: false },
-      { id: 'opt_d', text: 'O(log n)', isCorrect: false },
-    ],
-    explanation:
-      'Trong trường hợp trung bình, phần tử chốt chia mảng thành các phần tương đối cân bằng, dẫn đến cây đệ quy có độ sâu log(n) và mỗi tầng tốn O(n) phép so sánh, tổng thời gian là O(n log n).',
-    difficulty: 'easy',
-    referencePage: 9,
-    tags: ['Độ phức tạp', 'Quicksort'],
-    createdAt: '2026-11-10T08:40:00Z',
-  },
-  {
-    id: 'q_2',
-    subjectId: 'subj_1',
-    documentId: 'doc_1',
-    question: 'So với phân hoạch Lomuto, phân hoạch Hoare có ưu điểm nổi bật nào?',
-    options: [
-      { id: 'opt_a', text: 'Dễ cài đặt hơn và ít dòng code hơn', isCorrect: false },
-      { id: 'opt_b', text: 'Không cần sử dụng đệ quy', isCorrect: false },
-      { id: 'opt_c', text: 'Số lần hoán vị (swaps) trung bình ít hơn khoảng 3 lần', isCorrect: true },
-      { id: 'opt_d', text: 'Bảo toàn tính ổn định (stable sorting)', isCorrect: false },
-    ],
-    explanation:
-      'Phân hoạch Hoare di chuyển hai con trỏ từ hai đầu vào trong và chỉ hoán vị khi cả hai phần tử đều sai vị trí, giúp giảm khoảng 3 lần số phép gán swap so với Lomuto.',
-    difficulty: 'medium',
-    referencePage: 6,
-    tags: ['Hoare Partition'],
-    createdAt: '2026-11-10T08:40:00Z',
-  },
-  {
-    id: 'q_3',
-    subjectId: 'subj_1',
-    documentId: 'doc_1',
-    question: 'Điều kiện tiên quyết để có thể áp dụng thuật toán Tìm kiếm Nhị phân (Binary Search) là gì?',
-    options: [
-      { id: 'opt_a', text: 'Mảng phải chứa toàn số nguyên dương', isCorrect: false },
-      { id: 'opt_b', text: 'Dãy dữ liệu đã được sắp xếp theo thứ tự xác định', isCorrect: true },
-      { id: 'opt_c', text: 'Kích thước mảng phải là một lũy thừa của 2', isCorrect: false },
-      { id: 'opt_d', text: 'Các phần tử trong mảng không được trùng lặp', isCorrect: false },
-    ],
-    explanation:
-      'Tìm kiếm nhị phân dựa trên nguyên lý loại trừ một nửa không gian tìm kiếm sau mỗi phép so sánh với phần tử trung tâm, do đó mảng bắt buộc phải có thứ tự sắp xếp trước.',
-    difficulty: 'easy',
-    referencePage: 24,
-    tags: ['Binary Search'],
-    createdAt: '2026-11-10T08:40:00Z',
-  },
-];
-
-const SAMPLE_FLASHCARDS: Flashcard[] = [
-  {
-    id: 'fc_1',
-    subjectId: 'subj_1',
-    documentId: 'doc_1',
-    frontContent: 'Nguyên lý cốt lõi của phương pháp thiết kế thuật toán Chia để trị (Divide and Conquer)?',
-    backContent:
-      'Chia bài toán lớn thành các bài toán con tương tự nhưng có kích thước nhỏ hơn (Divide), giải quyết đệ quy các bài toán con (Conquer), rồi kết hợp lời giải của các bài toán con thành lời giải bài toán ban đầu (Combine).',
-    hint: 'Gồm 3 bước: Chia - Trị - Kết hợp',
-    masteryLevel: 'learning',
-    easeFactor: 2.5,
-    intervalDays: 1,
-    repetitions: 1,
-    nextReviewDate: '2026-11-21',
-    createdAt: '2026-11-10T08:45:00Z',
-    updatedAt: '2026-11-10T08:45:00Z',
-  },
-  {
-    id: 'fc_2',
-    subjectId: 'subj_1',
-    documentId: 'doc_1',
-    frontContent: 'Khái niệm "Phần tử chốt" (Pivot) trong thuật toán Quicksort?',
-    backContent:
-      'Là phần tử được chọn làm mốc so sánh trong mảng. Sau giai đoạn phân hoạch, chốt sẽ nằm đúng vị trí cuối cùng của nó trong mảng đã sắp xếp: bên trái nhỏ hơn chốt, bên phải lớn hơn chốt.',
-    hint: 'Ranh giới phân chia hai mảng con',
-    masteryLevel: 'mastered',
-    easeFactor: 2.6,
-    intervalDays: 4,
-    repetitions: 3,
-    nextReviewDate: '2026-11-25',
-    createdAt: '2026-11-10T08:45:00Z',
-    updatedAt: '2026-11-10T08:45:00Z',
-  },
-  {
-    id: 'fc_3',
-    subjectId: 'subj_1',
-    documentId: 'doc_1',
-    frontContent: 'Tại sao Mergesort luôn đảm bảo thời gian O(n log n) trong mọi trường hợp?',
-    backContent:
-      'Bởi vì Mergesort luôn luôn chia đôi mảng đầu vào thành hai nửa bằng nhau tuyệt đối ở mọi tầng đệ quy, không phụ thuộc vào giá trị hay thứ tự ban đầu của các phần tử trong mảng.',
-    hint: 'Không bị phụ thuộc vào cách chọn chốt như Quicksort',
-    masteryLevel: 'reviewing',
-    easeFactor: 2.4,
-    intervalDays: 2,
-    repetitions: 2,
-    nextReviewDate: '2026-11-23',
-    createdAt: '2026-11-10T08:45:00Z',
-    updatedAt: '2026-11-10T08:45:00Z',
-  },
-];
-
-type WorkspaceTab = 'summary' | 'chat' | 'quiz' | 'flashcard';
-type MobileViewMode = 'viewer' | 'ai';
+type ActiveTab = 'summary' | 'chat' | 'quiz' | 'flashcards';
 
 export default function DocumentWorkspacePage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const unwrappedParams = use(params);
-  const documentId = unwrappedParams.id;
+  const { id: documentId } = use(params);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user, isLoading: isAuthLoading } = useAuth();
 
-  // Data states
-  const [doc, setDoc] = useState<Document>(SAMPLE_DOCUMENT);
-  const [summary, setSummary] = useState<Summary | null>(SAMPLE_SUMMARY);
-  const [messages, setMessages] = useState<ChatMessage[]>(SAMPLE_CHAT_MESSAGES);
-  const [quizzes, setQuizzes] = useState<QuizQuestion[]>(SAMPLE_QUIZ_QUESTIONS);
-  const [flashcards, setFlashcards] = useState<Flashcard[]>(SAMPLE_FLASHCARDS);
+  const initialTabParam = searchParams.get('tab') as ActiveTab | null;
+  const validTabs: ActiveTab[] = ['summary', 'chat', 'quiz', 'flashcards'];
+  const [activeTab, setActiveTab] = useState<ActiveTab>(
+    initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : 'summary'
+  );
 
-  // Loading states
-  const [isLoadingDoc, setIsLoadingDoc] = useState(false);
-  const [isLoadingSummary, setIsLoadingSummary] = useState(false);
-  const [isChatStreaming, setIsChatStreaming] = useState(false);
-  const [isLoadingQuiz, setIsLoadingQuiz] = useState(false);
-  const [isLoadingFlashcard, setIsLoadingFlashcard] = useState(false);
+  // Split pane resize state
+  const [leftWidthPercent, setLeftWidthPercent] = useState(55);
+  const isResizingRef = useRef(false);
 
-  // Active UI states
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('chat');
-  const [mobileView, setMobileView] = useState<MobileViewMode>('viewer');
+  // Real Backend States (ZERO mock data)
+  const [document, setDocument] = useState<Document | null>(null);
+  const [extractedText, setExtractedText] = useState<string | null>(null);
+  const [isDocLoading, setIsDocLoading] = useState(true);
+  const [docError, setDocError] = useState<string | null>(null);
+
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [isSummaryLoading, setIsSummaryLoading] = useState(false);
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isChatLoading, setIsChatLoading] = useState(false);
+
+  const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
+  const [isQuizLoading, setIsQuizLoading] = useState(false);
+
+  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
+  const [isFlashcardLoading, setIsFlashcardLoading] = useState(false);
+
+  const [aiError, setAiError] = useState<string | null>(null);
   const [targetPage, setTargetPage] = useState<number | undefined>(undefined);
 
-  // Split View Resizable Divider State (Desktop: width percentage of left column)
-  const [leftWidthPercent, setLeftWidthPercent] = useState<number>(55); // 55% viewer, 45% assistant
-  const [isDraggingDivider, setIsDraggingDivider] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // Dragging logic for resizable divider
+  // Redirect unauthenticated users
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isDraggingDivider || !containerRef.current) return;
-      const rect = containerRef.current.getBoundingClientRect();
-      const newWidth = ((e.clientX - rect.left) / rect.width) * 100;
-      // Clamp between 30% and 75%
-      if (newWidth >= 30 && newWidth <= 75) {
-        setLeftWidthPercent(newWidth);
+    if (!isAuthLoading && !user) {
+      router.replace('/login');
+    }
+  }, [isAuthLoading, user, router]);
+
+  // Load real document + existing AI artifacts from PostgreSQL
+  useEffect(() => {
+    if (!user || !documentId) return;
+    let isMounted = true;
+
+    const loadAll = async () => {
+      try {
+        setIsDocLoading(true);
+        setDocError(null);
+
+        const docDetail = await documentsApi.getById(documentId);
+        if (!isMounted) return;
+        setDocument(docDetail);
+        setExtractedText(docDetail.extractedText ?? null);
+
+        const [sumRes, quizRes, cardRes, chatRes] = await Promise.all([
+          aiApi.getDocumentSummary(documentId).catch(() => null),
+          aiApi.listQuizzes({ documentId }).catch(() => []),
+          aiApi.listFlashcards(documentId).catch(() => []),
+          aiApi.listChatMessages({ documentId }).catch(() => []),
+        ]);
+
+        if (!isMounted) return;
+        setSummary(sumRes);
+        setQuizQuestions(quizRes);
+        setFlashcards(cardRes);
+        setMessages(chatRes);
+      } catch (err: unknown) {
+        if (!isMounted) return;
+        setDocError(
+          err instanceof Error
+            ? err.message
+            : 'Không tìm thấy tài liệu hoặc bạn không có quyền truy cập.'
+        );
+      } finally {
+        if (isMounted) setIsDocLoading(false);
       }
     };
 
-    const handleMouseUp = () => {
-      setIsDraggingDivider(false);
+    loadAll();
+    return () => {
+      isMounted = false;
     };
+  }, [user, documentId]);
 
-    if (isDraggingDivider) {
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
-    }
+  // Split pane dragging handlers
+  const handleMouseDown = () => {
+    isResizingRef.current = true;
+    window.document.body.style.cursor = 'col-resize';
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isResizingRef.current) return;
+      const newPercent = (e.clientX / window.innerWidth) * 100;
+      if (newPercent > 30 && newPercent < 72) {
+        setLeftWidthPercent(newPercent);
+      }
+    };
+    const handleMouseUp = () => {
+      if (isResizingRef.current) {
+        isResizingRef.current = false;
+        window.document.body.style.cursor = 'default';
+      }
+    };
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [isDraggingDivider]);
+  }, []);
 
-  // Jump to specific page on document viewer
-  const handleJumpToPage = (page: number) => {
-    setTargetPage(page);
-    // On mobile, automatically switch view to viewer
-    setMobileView('viewer');
+  // 1. Summary generation
+  const handleRegenerateSummary = async () => {
+    if (!document) return;
+    setAiError(null);
+    try {
+      setIsSummaryLoading(true);
+      const generated = await aiApi.generateSummary(document.id);
+      setSummary(generated);
+    } catch (err: unknown) {
+      setAiError(err instanceof Error ? err.message : 'Không thể tạo tóm tắt.');
+    } finally {
+      setIsSummaryLoading(false);
+    }
   };
 
-  // Chat message sending with simulated RAG response
-  const handleSendMessage = (content: string) => {
-    const userMsg: ChatMessage = {
-      id: `msg_${Date.now()}`,
-      conversationId: 'conv_1',
+  // 2. RAG Chat send
+  const handleSendChatMessage = async (query: string) => {
+    if (!document) return;
+    setAiError(null);
+
+    const optimisticMsg: ChatMessage = {
+      id: `temp_${Date.now()}`,
+      conversationId: `doc_${document.id}`,
       sender: 'user',
-      content,
+      content: query,
+      status: 'sending',
       createdAt: new Date().toISOString(),
     };
+    setMessages((prev) => [...prev, optimisticMsg]);
 
-    setMessages((prev) => [...prev, userMsg]);
-    setIsChatStreaming(true);
-
-    setTimeout(() => {
-      const assistantMsg: ChatMessage = {
-        id: `msg_ai_${Date.now()}`,
-        conversationId: 'conv_1',
-        sender: 'assistant',
-        content: `Dựa trên tài liệu "${doc.title}", đối với câu hỏi "${content}":\n\nNội dung được phân tích chỉ ra rằng các nguyên lý cấu trúc dữ liệu và giải thuật trong chương này nhấn mạnh tính tối ưu về bộ nhớ đệm và việc chọn mốc phân hoạch. Khi áp dụng vào thực tế, hiệu năng phụ thuộc trực tiếp vào kích thước mảng n và tính ngẫu nhiên của dữ liệu.`,
-        citations: [
-          {
-            id: `cite_${Date.now()}`,
-            documentId: doc.id,
-            documentTitle: doc.title,
-            pageNumber: 6,
-            snippet: 'Phân tích thực nghiệm trên các bộ dữ liệu lớn với kích thước n > 10,000.',
-            similarityScore: 0.93,
-          },
-        ],
-        createdAt: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
-      setIsChatStreaming(false);
-    }, 1200);
+    try {
+      setIsChatLoading(true);
+      const { userMessage, assistantMessage } = await aiApi.sendChatMessage({
+        query,
+        documentId: document.id,
+        subjectId: document.subjectId,
+      });
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== optimisticMsg.id),
+        userMessage,
+        assistantMessage,
+      ]);
+    } catch (err: unknown) {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticMsg.id));
+      setAiError(err instanceof Error ? err.message : 'Không thể gửi câu hỏi tới AI.');
+    } finally {
+      setIsChatLoading(false);
+    }
   };
 
-  // Actions from floating text selection
-  const handleAskAIFromSelection = (text: string) => {
+  // 3. Quiz generation
+  const handleGenerateQuiz = async (count: number, difficulty: QuizDifficulty) => {
+    if (!document) return;
+    setAiError(null);
+    try {
+      setIsQuizLoading(true);
+      const generated = await aiApi.generateQuiz(document.id, count, difficulty);
+      setQuizQuestions(generated);
+    } catch (err: unknown) {
+      setAiError(err instanceof Error ? err.message : 'Không thể tạo bộ câu hỏi trắc nghiệm.');
+    } finally {
+      setIsQuizLoading(false);
+    }
+  };
+
+  // 4. Flashcard generation & rating
+  const handleGenerateFlashcards = async () => {
+    if (!document) return;
+    setAiError(null);
+    try {
+      setIsFlashcardLoading(true);
+      const generated = await aiApi.generateFlashcards(document.id, 8);
+      setFlashcards((prev) => [...generated, ...prev]);
+    } catch (err: unknown) {
+      setAiError(err instanceof Error ? err.message : 'Không thể tạo bộ Flashcard.');
+    } finally {
+      setIsFlashcardLoading(false);
+    }
+  };
+
+  const handleRateFlashcard = async (
+    cardId: string,
+    rating: 'again' | 'good' | 'easy'
+  ) => {
+    try {
+      const updated = await aiApi.rateFlashcard(cardId, rating);
+      setFlashcards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } catch {
+      // Non-blocking
+    }
+  };
+
+  // Text selection quick actions
+  const handleAskAIFromSelection = (selectedText: string) => {
     setActiveTab('chat');
-    setMobileView('ai');
-    handleSendMessage(`Giải thích chi tiết đoạn văn bản này trong tài liệu: "${text}"`);
+    handleSendChatMessage(`Giải thích chi tiết đoạn trích sau trong tài liệu: "${selectedText}"`);
   };
 
-  const handleCreateFlashcardFromSelection = (text: string) => {
-    setActiveTab('flashcard');
-    setMobileView('ai');
-    const newCard: Flashcard = {
-      id: `fc_${Date.now()}`,
-      subjectId: doc.subjectId,
-      documentId: doc.id,
-      frontContent: text,
-      backContent: `Giải nghĩa trích xuất từ tài liệu "${doc.title}": Đây là khái niệm cốt lõi cần ghi nhớ khi ôn tập học phần.`,
-      masteryLevel: 'new',
-      easeFactor: 2.5,
-      intervalDays: 1,
-      repetitions: 0,
-      nextReviewDate: new Date().toISOString().split('T')[0],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setFlashcards((prev) => [newCard, ...prev]);
+  const handleCreateFlashcardFromSelection = async (selectedText: string) => {
+    if (!document) return;
+    setActiveTab('flashcards');
+    setAiError(null);
+    try {
+      const created = await aiApi.createManualFlashcard(
+        document.id,
+        `Ý nghĩa / giải thích đoạn trích: "${selectedText.slice(0, 140)}"`,
+        selectedText
+      );
+      setFlashcards((prev) => [created, ...prev]);
+    } catch (err: unknown) {
+      setAiError(err instanceof Error ? err.message : 'Không thể tạo flashcard.');
+    }
   };
 
-  // Regenerate Summary
-  const handleRegenerateSummary = () => {
-    setIsLoadingSummary(true);
-    setTimeout(() => {
-      setIsLoadingSummary(false);
-      setSummary(SAMPLE_SUMMARY);
-    }, 1200);
-  };
+  if (isAuthLoading || !user) {
+    return (
+      <div className="min-h-screen bg-white flex items-center justify-center">
+        <div className="w-5 h-5 border-2 border-[#0D9488] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
-  // Generate Quiz
-  const handleGenerateQuiz = (count: number, difficulty: QuizDifficulty) => {
-    setIsLoadingQuiz(true);
-    setTimeout(() => {
-      setIsLoadingQuiz(false);
-      setQuizzes(SAMPLE_QUIZ_QUESTIONS);
-    }, 1200);
-  };
+  if (!isDocLoading && (docError || !document)) {
+    return (
+      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <div className="w-12 h-12 rounded-full bg-red-50 text-red-500 flex items-center justify-center">
+          <AlertCircle size={22} />
+        </div>
+        <div>
+          <h1 className="text-base font-semibold text-neutral-900">Không thể mở tài liệu</h1>
+          <p className="text-xs text-neutral-500 mt-1 max-w-sm">
+            {docError || 'Tài liệu không tồn tại hoặc đã bị xóa.'}
+          </p>
+        </div>
+        <Link
+          href="/"
+          className="h-9 px-4 rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+        >
+          <ArrowLeft size={14} />
+          <span>Quay về Trang chủ</span>
+        </Link>
+      </div>
+    );
+  }
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-canvas text-text-primary font-sans select-none">
-      {/* 1. TOP APP WORKSPACE BAR */}
-      <header className="h-14 bg-surface border-b border-border-default px-4 flex items-center justify-between shrink-0 z-30">
-        {/* Left: Back button & Document Metadata */}
-        <div className="flex items-center gap-3 overflow-hidden">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-canvas">
+      {/* Top Workspace Header */}
+      <header className="h-14 px-4 bg-surface border-b border-border-default flex items-center justify-between shrink-0 z-20">
+        <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
-            className="p-1.5 rounded-lg border border-border-default hover:bg-canvas text-text-muted hover:text-text-primary transition-colors cursor-pointer"
-            title="Quay lại Dashboard"
+            className="btn-icon p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-canvas transition-colors shrink-0"
+            title="Quay lại thư viện"
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size={18} />
           </Link>
 
-          <div className="flex items-center gap-2 truncate">
-            <span className="file-badge badge-pdf uppercase shrink-0">
-              {doc.fileType}
-            </span>
-            <h1 className="font-bold text-sm text-text-primary truncate" title={doc.title}>
-              {doc.title}
+          <div className="min-w-0">
+            <h1 className="font-semibold text-sm text-text-primary truncate">
+              {document ? document.title : 'Đang tải tài liệu...'}
             </h1>
+            <div className="flex items-center gap-2 text-[11px] text-text-muted">
+              <span className="uppercase font-medium">{document?.fileType}</span>
+              {document && (
+                <span>• {(document.fileSize / (1024 * 1024)).toFixed(2)} MB</span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Center: Mobile View Switcher (Visible only on < 1024px) */}
-        <div className="flex lg:hidden items-center border border-border-default rounded-lg bg-canvas p-0.5">
-          <button
-            type="button"
-            onClick={() => setMobileView('viewer')}
-            className={`py-1 px-3 rounded-md text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
-              mobileView === 'viewer'
-                ? 'bg-surface text-primary shadow-xs'
-                : 'text-text-muted hover:text-text-primary'
-            }`}
-          >
-            <FileText size={14} />
-            <span>Tài liệu</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileView('ai')}
-            className={`py-1 px-3 rounded-md text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
-              mobileView === 'ai'
-                ? 'bg-surface text-cta shadow-xs'
-                : 'text-text-muted hover:text-text-primary'
-            }`}
-          >
-            <Sparkles size={14} />
-            <span>Trợ lý AI</span>
-          </button>
-        </div>
-
-        {/* Right: Quick Actions */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="btn btn-secondary py-1.5 px-3 text-xs hidden sm:inline-flex items-center gap-1.5 cursor-pointer"
-            title="Chia sẻ không gian học tập"
-          >
-            <Share2 size={14} />
-            <span>Chia sẻ</span>
-          </button>
-
-          <a
-            href={doc.fileUrl}
-            download={doc.originalName}
-            className="btn btn-secondary py-1.5 px-3 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            title="Tải tệp về máy"
-          >
-            <Download size={14} />
-            <span className="hidden sm:inline">Tải về</span>
-          </a>
+        <div className="flex items-center gap-2 shrink-0">
+          {document?.fileUrl && (
+            <a
+              href={document.fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              download={document.originalName}
+              className="btn btn-secondary py-1.5 px-3 text-xs inline-flex items-center gap-1.5"
+            >
+              <Download size={14} />
+              <span className="hidden sm:inline">Tải tài liệu</span>
+            </a>
+          )}
         </div>
       </header>
 
-      {/* 2. MAIN 2-COLUMN SPLIT WORKSPACE */}
-      <div ref={containerRef} className="flex-1 flex overflow-hidden relative">
-        {/* =========================================================================
-            LEFT COLUMN: DOCUMENT VIEWER
-            On desktop: resizable width via leftWidthPercent
-            On mobile: visible only when mobileView === 'viewer'
-           ========================================================================= */}
+      {/* Split-screen Body */}
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* LEFT PANE: Document Viewer */}
         <div
           style={{ width: `${leftWidthPercent}%` }}
-          className={`h-full flex-col border-r border-border-default overflow-hidden ${
-            mobileView === 'viewer' ? 'flex w-full lg:flex' : 'hidden lg:flex'
-          }`}
+          className="h-full overflow-hidden shrink-0 hidden md:block"
         >
-          {isLoadingDoc ? (
+          {isDocLoading || !document ? (
             <DocumentViewerSkeleton />
           ) : (
             <DocumentViewer
-              document={doc}
+              document={document}
+              extractedText={extractedText}
               targetPage={targetPage}
               onAskAIFromSelection={handleAskAIFromSelection}
               onCreateFlashcardFromSelection={handleCreateFlashcardFromSelection}
@@ -506,142 +361,139 @@ export default function DocumentWorkspacePage({
           )}
         </div>
 
-        {/* =========================================================================
-            RESIZABLE DRAG DIVIDER (Desktop only)
-           ========================================================================= */}
+        {/* Resizer Handle */}
         <div
-          onMouseDown={() => setIsDraggingDivider(true)}
-          className={`hidden lg:flex w-2 items-center justify-center cursor-col-resize hover:bg-primary-300 transition-colors z-20 select-none ${
-            isDraggingDivider ? 'bg-primary' : 'bg-border-default/60'
-          }`}
-          title="Kéo sang trái hoặc phải để chỉnh tỷ lệ chia màn hình"
+          onMouseDown={handleMouseDown}
+          className="hidden md:flex w-1.5 bg-border-default hover:bg-primary/60 cursor-col-resize items-center justify-center transition-colors shrink-0"
+          title="Kéo để thay đổi tỷ lệ"
         >
           <GripVertical size={12} className="text-text-muted" />
         </div>
 
-        {/* =========================================================================
-            RIGHT COLUMN: AI STUDY ASSISTANT (TABS)
-            On desktop: remaining width (100% - leftWidthPercent)
-            On mobile: full width when mobileView === 'ai'
-           ========================================================================= */}
-        <div
-          style={{ width: `${100 - leftWidthPercent}%` }}
-          className={`h-full flex-col overflow-hidden bg-surface ${
-            mobileView === 'ai' ? 'flex w-full lg:flex' : 'hidden lg:flex'
-          }`}
-        >
-          {/* Tab Navigation Bar */}
-          <div className="h-11 px-3 bg-canvas/80 border-b border-border-default flex items-center justify-between shrink-0 select-none">
-            <div className="flex items-center gap-1 overflow-x-auto w-full">
-              {/* Tab 1: Summary */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('summary')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-all ${
-                  activeTab === 'summary'
-                    ? 'bg-surface text-primary shadow-xs border border-border-default font-bold'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface/50'
-                }`}
-              >
-                <BookOpen size={14} className={activeTab === 'summary' ? 'text-primary' : ''} />
-                <span>Tóm tắt</span>
-              </button>
+        {/* RIGHT PANE: AI Workspace Tabs */}
+        <div className="flex-1 h-full flex flex-col bg-surface overflow-hidden min-w-0">
+          {/* Tab Switcher */}
+          <div className="px-3 pt-2 border-b border-border-default flex items-center gap-1 overflow-x-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('summary')}
+              className={`px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0 ${
+                activeTab === 'summary'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <Sparkles size={14} />
+              <span>Tóm tắt</span>
+            </button>
 
-              {/* Tab 2: Chat RAG */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('chat')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-all ${
-                  activeTab === 'chat'
-                    ? 'bg-surface text-primary shadow-xs border border-border-default font-bold'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface/50'
-                }`}
-              >
-                <MessageSquare size={14} className={activeTab === 'chat' ? 'text-primary' : ''} />
-                <span>Hỏi đáp RAG</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-              </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('chat')}
+              className={`px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0 ${
+                activeTab === 'chat'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <MessageSquare size={14} />
+              <span>Hỏi đáp RAG</span>
+              {messages.length > 0 && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-canvas text-text-muted">
+                  {messages.length}
+                </span>
+              )}
+            </button>
 
-              {/* Tab 3: Quiz */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('quiz')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-all ${
-                  activeTab === 'quiz'
-                    ? 'bg-surface text-cta shadow-xs border border-border-default font-bold'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface/50'
-                }`}
-              >
-                <HelpCircle size={14} className={activeTab === 'quiz' ? 'text-cta' : ''} />
-                <span>Trắc nghiệm</span>
-                {quizzes.length > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.2 bg-cta-subtle text-cta rounded-full font-mono font-bold">
-                    {quizzes.length}
-                  </span>
-                )}
-              </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('quiz')}
+              className={`px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0 ${
+                activeTab === 'quiz'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <HelpCircle size={14} />
+              <span>Trắc nghiệm</span>
+              {quizQuestions.length > 0 && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-canvas text-text-muted">
+                  {quizQuestions.length}
+                </span>
+              )}
+            </button>
 
-              {/* Tab 4: Flashcard */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('flashcard')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-all ${
-                  activeTab === 'flashcard'
-                    ? 'bg-surface text-primary shadow-xs border border-border-default font-bold'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface/50'
-                }`}
-              >
-                <Layers size={14} className={activeTab === 'flashcard' ? 'text-primary' : ''} />
-                <span>Flashcard</span>
-                {flashcards.length > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.2 bg-primary-subtle text-primary rounded-full font-mono font-bold">
-                    {flashcards.length}
-                  </span>
-                )}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('flashcards')}
+              className={`px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0 ${
+                activeTab === 'flashcards'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <Layers size={14} />
+              <span>Flashcard</span>
+              {flashcards.length > 0 && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-canvas text-text-muted">
+                  {flashcards.length}
+                </span>
+              )}
+            </button>
           </div>
 
-          {/* Active Tab Panel Content */}
-          <div className="flex-1 overflow-hidden">
+          {/* Inline AI Error Banner (e.g., missing GEMINI_API_KEY) */}
+          {aiError && (
+            <div className="mx-3 mt-3 p-3 rounded-lg bg-red-50 border border-red-200/80 text-xs text-red-700 flex items-start justify-between gap-2 shrink-0">
+              <div className="flex items-start gap-2">
+                <AlertCircle size={15} className="shrink-0 mt-0.5 text-red-500" />
+                <span className="leading-relaxed">{aiError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiError(null)}
+                className="text-red-400 hover:text-red-600 cursor-pointer shrink-0"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* Active Tab Content */}
+          <div className="flex-1 overflow-y-auto">
             {activeTab === 'summary' && (
               <SummaryTab
                 summary={summary}
-                isLoading={isLoadingSummary}
+                isLoading={isSummaryLoading}
                 onRegenerate={handleRegenerateSummary}
-                onJumpToPage={handleJumpToPage}
+                onJumpToPage={(page) => setTargetPage(page)}
               />
             )}
 
             {activeTab === 'chat' && (
               <ChatRagTab
                 messages={messages}
-                isLoading={isChatStreaming}
-                onSendMessage={handleSendMessage}
-                onJumpToPage={handleJumpToPage}
+                isLoading={isChatLoading}
+                onSendMessage={handleSendChatMessage}
+                onJumpToPage={(page) => setTargetPage(page)}
               />
             )}
 
             {activeTab === 'quiz' && (
               <QuizTab
-                questions={quizzes}
-                isLoading={isLoadingQuiz}
+                questions={quizQuestions}
+                isLoading={isQuizLoading}
                 onGenerateQuiz={handleGenerateQuiz}
-                onJumpToPage={handleJumpToPage}
+                onJumpToPage={(page) => setTargetPage(page)}
               />
             )}
 
-            {activeTab === 'flashcard' && (
+            {activeTab === 'flashcards' && (
               <FlashcardTab
                 flashcards={flashcards}
-                isLoading={isLoadingFlashcard}
-                onGenerateFlashcards={() => {
-                  setIsLoadingFlashcard(true);
-                  setTimeout(() => {
-                    setIsLoadingFlashcard(false);
-                    setFlashcards(SAMPLE_FLASHCARDS);
-                  }, 1000);
-                }}
+                isLoading={isFlashcardLoading}
+                onGenerateFlashcards={handleGenerateFlashcards}
+                onRateCard={handleRateFlashcard}
               />
             )}
           </div>

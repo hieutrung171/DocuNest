@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   HelpCircle,
@@ -16,16 +16,30 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { Subject, QuizQuestion } from '@/types';
+import { aiApi, subjectsApi } from '@/lib/api';
 
 export default function QuizzesPage() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('all');
 
-  // NO mock data: starts cleanly empty
-  const [subjects] = useState<Subject[]>([]);
-  const [quizzes] = useState<QuizQuestion[]>([]);
-  const [isLoading] = useState<boolean>(false);
+  // Real subjects & quizzes from Backend
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizQuestion[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    subjectsApi.getAll().then(setSubjects).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setIsLoading(true);
+    aiApi
+      .listQuizzes({ subjectId: selectedSubjectId })
+      .then(setQuizzes)
+      .catch(() => setQuizzes([]))
+      .finally(() => setIsLoading(false));
+  }, [selectedSubjectId]);
 
   return (
     <div className="dms-app-layout">

@@ -15,5 +15,16 @@ __pycache__/
 
 # Local secrets and uploaded files
 backend/.env
+backend/chroma_db/
 backend/uploads/*
 !backend/uploads/.gitkeep
+!backend/uploads/avatars/
+backend/uploads/avatars/*
+!backend/uploads/avatars/.gitkeep
+!backend/uploads/documents/
+backend/uploads/documents/*
+!backend/uploads/documents/.gitkeep
+
+# SQLite database files
+*.db
+*.sqlite3

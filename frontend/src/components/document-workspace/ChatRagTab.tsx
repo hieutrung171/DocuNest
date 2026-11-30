@@ -26,10 +26,9 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
   onSendMessage,
   onJumpToPage,
   suggestedQuestions = [
-    'Giải thích cách hoạt động của phân hoạch Hoare?',
-    'Độ phức tạp O(n log n) của QuickSort đạt được khi nào?',
-    'So sánh sự khác nhau giữa QuickSort và MergeSort?',
-    'Cách chọn chốt Pivot để tránh trường hợp xấu nhất O(n²)?',
+    'Tóm tắt những nội dung trọng tâm nhất của tài liệu này?',
+    'Giải thích các khái niệm quan trọng được nhắc đến trong bài?',
+    'Liệt kê 3 câu hỏi ôn tập dễ ra thi từ tài liệu này?',
   ],
 }) => {
   const [inputValue, setInputValue] = useState('');
@@ -182,10 +181,6 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
           >
             <Send size={15} />
           </button>
-        </div>
-        <div className="flex items-center justify-between text-[10px] text-text-muted px-1 mt-1.5">
-          <span>AI đối chiếu RAG với độ chính xác cao</span>
-          <span className="font-mono">Gemini 1.5 Pro</span>
         </div>
       </form>
     </div>

@@ -11,15 +11,18 @@ import {
 } from 'lucide-react';
 import type { Subject } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { resolveMediaUrl } from '@/lib/api';
 
 interface HeaderProps {
   activeSubject?: Subject;
+  pageTitle?: string;
   searchQuery: string;
   onSearchChange: (query: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   activeSubject,
+  pageTitle,
   searchQuery,
   onSearchChange,
 }) => {
@@ -48,7 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
         </Link>
         <ChevronRight size={14} className="shrink-0 text-text-muted" />
         <span className="truncate font-medium text-text-secondary">
-          {activeSubject ? activeSubject.title : 'Tất cả tài liệu'}
+          {pageTitle ? pageTitle : activeSubject ? activeSubject.title : 'Tất cả tài liệu'}
         </span>
       </div>
 
@@ -75,8 +78,20 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
               className="flex items-center gap-2 p-1.5 rounded-xl hover:bg-canvas transition-colors cursor-pointer select-none"
             >
-              <div className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold shadow-xs">
-                {user.name.charAt(0).toUpperCase()}
+              <div
+                className="w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-bold shadow-xs overflow-hidden shrink-0"
+                style={{ backgroundColor: user.avatar_color || '#0D9488' }}
+              >
+                {user.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={resolveMediaUrl(user.avatar_url) || ''}
+                    alt={user.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  user.name.charAt(0).toUpperCase()
+                )}
               </div>
               <span className="text-xs font-semibold text-text-primary hidden md:inline truncate max-w-[120px]">
                 {user.name}
@@ -92,23 +107,23 @@ export const Header: React.FC<HeaderProps> = ({
                   <div className="text-[11px] text-text-muted truncate">{user.email}</div>
                 </div>
 
-                <button
-                  type="button"
+                <Link
+                  href="/profile"
                   onClick={() => setIsDropdownOpen(false)}
                   className="w-full text-left px-3 py-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-canvas flex items-center gap-2 cursor-pointer transition-colors"
                 >
                   <UserIcon size={14} />
                   <span>Hồ sơ cá nhân</span>
-                </button>
+                </Link>
 
-                <button
-                  type="button"
+                <Link
+                  href="/settings"
                   onClick={() => setIsDropdownOpen(false)}
                   className="w-full text-left px-3 py-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-canvas flex items-center gap-2 cursor-pointer transition-colors"
                 >
                   <Settings size={14} />
                   <span>Cài đặt</span>
-                </button>
+                </Link>
 
                 <div className="h-[1px] bg-border-subtle my-1"></div>
 

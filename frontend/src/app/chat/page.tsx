@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Bot,
@@ -16,6 +16,7 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { Subject, Document, ChatMessage } from '@/types';
+import { aiApi, documentsApi, subjectsApi } from '@/lib/api';
 
 export default function ChatPage() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -24,28 +25,73 @@ export default function ChatPage() {
   const [selectedDocId, setSelectedDocId] = useState('all');
   const [inputValue, setInputValue] = useState('');
 
-  // NO mock data: starts cleanly empty
-  const [subjects] = useState<Subject[]>([]);
-  const [documents] = useState<Document[]>([]);
+  // Real subjects, documents, and chat messages from Backend
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [documents, setDocuments] = useState<Document[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [isLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    subjectsApi.getAll().then(setSubjects).catch(() => {});
+    documentsApi.getAll().then(setDocuments).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    aiApi
+      .listChatMessages({
+        documentId: selectedDocId !== 'all' ? selectedDocId : undefined,
+        subjectId: selectedSubjectId !== 'all' ? selectedSubjectId : undefined,
+      })
+      .then(setMessages)
+      .catch(() => setMessages([]));
+  }, [selectedDocId, selectedSubjectId]);
 
   const hasContext = documents.length > 0;
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputValue.trim()) return;
+    const query = inputValue.trim();
+    if (!query || isLoading) return;
 
-    const userMsg: ChatMessage = {
-      id: `msg_${Date.now()}`,
+    const optimisticMsg: ChatMessage = {
+      id: `temp_${Date.now()}`,
       conversationId: 'conv_direct',
       sender: 'user',
-      content: inputValue.trim(),
+      content: query,
       createdAt: new Date().toISOString(),
     };
 
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [...prev, optimisticMsg]);
     setInputValue('');
+
+    try {
+      setIsLoading(true);
+      const { userMessage, assistantMessage } = await aiApi.sendChatMessage({
+        query,
+        documentId: selectedDocId !== 'all' ? selectedDocId : undefined,
+        subjectId: selectedSubjectId !== 'all' ? selectedSubjectId : undefined,
+      });
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== optimisticMsg.id),
+        userMessage,
+        assistantMessage,
+      ]);
+    } catch (err: unknown) {
+      const errorText =
+        err instanceof Error ? err.message : 'Không thể kết nối tới trợ lý AI.';
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err_${Date.now()}`,
+          conversationId: 'conv_direct',
+          sender: 'assistant',
+          content: `⚠️ ${errorText}`,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (

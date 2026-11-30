@@ -1,4 +1,6 @@
-import React, { useState, useRef } from 'react';
+'use client';
+
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   UploadCloud,
@@ -9,7 +11,8 @@ import {
   Sparkles,
   ArrowRight
 } from 'lucide-react';
-import type { Subject, Document, DocumentFileType, DocumentAIStatus } from '@/types';
+import type { Subject, Document } from '@/types';
+import { documentsApi } from '@/lib/api';
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -45,25 +48,25 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  if (!isOpen) return null;
+  // Sync selectedSubjectId when modal opens or subjects list loads
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialSubjectId && initialSubjectId !== 'all') {
+      setSelectedSubjectId(initialSubjectId);
+    } else if (subjects.length > 0 && !subjects.some((s) => s.id === selectedSubjectId)) {
+      setSelectedSubjectId(subjects[0].id);
+    }
+  }, [isOpen, initialSubjectId, subjects, selectedSubjectId]);
 
-  const getFileType = (filename: string): DocumentFileType => {
-    const ext = filename.split('.').pop()?.toLowerCase();
-    if (ext === 'pdf') return 'pdf';
-    if (ext === 'docx' || ext === 'doc') return 'docx';
-    if (ext === 'pptx' || ext === 'ppt') return 'pptx';
-    if (ext === 'txt') return 'txt';
-    if (ext === 'md') return 'md';
-    return 'pdf';
-  };
+  if (!isOpen) return null;
 
   const validateAndSetFile = (file: File) => {
     setErrorMsg(null);
-    const validExtensions = ['pdf', 'docx', 'pptx', 'doc', 'ppt', 'txt', 'md'];
+    const validExtensions = ['pdf', 'docx', 'pptx', 'txt', 'md'];
     const ext = file.name.split('.').pop()?.toLowerCase();
 
     if (!ext || !validExtensions.includes(ext)) {
-      setErrorMsg('Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp .PDF, .DOCX hoặc .PPTX.');
+      setErrorMsg('Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp .PDF, .DOCX, .PPTX, .TXT hoặc .MD.');
       return;
     }
 
@@ -74,7 +77,6 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
     setSelectedFile(file);
     if (!documentTitle) {
-      // Auto fill title without extension
       const baseName = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
       setDocumentTitle(baseName);
     }
@@ -104,66 +106,45 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     }
   };
 
-  const handleStartUpload = () => {
+  const handleStartUpload = async () => {
+    setErrorMsg(null);
     if (!selectedFile) {
       setErrorMsg('Vui lòng chọn một tệp tài liệu để tải lên.');
       return;
     }
     if (!selectedSubjectId) {
-      setErrorMsg('Vui lòng chọn môn học tương ứng.');
+      setErrorMsg('Vui lòng tạo hoặc chọn một môn học trước khi tải tài liệu lên.');
       return;
     }
 
-    setIsUploading(true);
-    setCurrentStep('uploading');
-    setUploadProgress(20);
+    try {
+      setIsUploading(true);
+      setCurrentStep('uploading');
+      setUploadProgress(35);
 
-    // Simulated progress steps to demonstrate AI OCR -> Summary -> Embeddings
-    setTimeout(() => {
-      setUploadProgress(50);
-      setCurrentStep('extracting');
-    }, 700);
+      const uploadedDoc = await documentsApi.upload(
+        selectedFile,
+        selectedSubjectId,
+        documentTitle.trim() || undefined
+      );
 
-    setTimeout(() => {
-      setUploadProgress(75);
-      setCurrentStep('summarizing');
-    }, 1500);
-
-    setTimeout(() => {
-      setUploadProgress(95);
-      setCurrentStep('embedding');
-    }, 2200);
-
-    setTimeout(() => {
       setUploadProgress(100);
       setCurrentStep('ready');
-
-      const newDoc: Document = {
-        id: `doc_${Date.now()}`,
-        title: documentTitle || selectedFile.name,
-        originalName: selectedFile.name,
-        fileUrl: URL.createObjectURL(selectedFile),
-        fileType: getFileType(selectedFile.name),
-        fileSize: selectedFile.size,
-        subjectId: selectedSubjectId,
-        aiStatus: 'ready',
-        processingProgress: 100,
-        metadata: {
-          pageCount: Math.floor(Math.random() * 30) + 5,
-          wordCount: Math.floor(Math.random() * 5000) + 1200,
-          language: 'vi',
-        },
-        userId: 'user_default',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      onUploadSuccess(newDoc);
+      onUploadSuccess(uploadedDoc);
 
       setTimeout(() => {
         handleResetAndClose();
-      }, 800);
-    }, 2800);
+      }, 500);
+    } catch (err: unknown) {
+      setIsUploading(false);
+      setCurrentStep('idle');
+      setUploadProgress(0);
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải lên tài liệu. Vui lòng kiểm tra kết nối máy chủ.'
+      );
+    }
   };
 
   const handleResetAndClose = () => {

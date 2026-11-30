@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Subject, Document, LearningProgress } from '@/types';
+import { useAuth } from '@/context/AuthContext';
+import { subjectsApi, documentsApi } from '@/lib/api';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { ProgressOverview } from '@/components/dashboard/ProgressOverview';
@@ -36,11 +38,50 @@ const EMPTY_PROGRESS: LearningProgress = {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { user } = useAuth();
 
   // 1. Data States: INITIALIZED EMPTY (No hardcoded mock data)
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [progress, setProgress] = useState<LearningProgress>(EMPTY_PROGRESS);
+  const [isLoadingSubjects, setIsLoadingSubjects] = useState<boolean>(true);
+
+  // Fetch subjects & documents from backend on mount or when user changes
+  useEffect(() => {
+    let isMounted = true;
+    const fetchData = async () => {
+      try {
+        const [subjectsData, docsData] = await Promise.all([
+          subjectsApi.getAll(),
+          documentsApi.getAll(),
+        ]);
+        if (isMounted) {
+          const docCountBySubject = docsData.reduce<Record<string, number>>((acc, d) => {
+            acc[d.subjectId] = (acc[d.subjectId] || 0) + 1;
+            return acc;
+          }, {});
+          setSubjects(
+            subjectsData.map((s) => ({
+              ...s,
+              totalDocuments: docCountBySubject[s.id] || 0,
+            }))
+          );
+          setDocuments(docsData);
+        }
+      } catch (err) {
+        console.error('Không thể tải dữ liệu môn học và tài liệu:', err);
+      } finally {
+        if (isMounted) {
+          setIsLoadingSubjects(false);
+        }
+      }
+    };
+
+    fetchData();
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
 
   // 2. Navigation & Filtering States
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all');
@@ -86,7 +127,7 @@ export default function DashboardPage() {
     setDocuments((prev) => [newDoc, ...prev]);
     setSubjects((prev) =>
       prev.map((s) =>
-        s.id === newDoc.subjectId ? { ...s, totalDocuments: s.totalDocuments + 1 } : s
+        s.id === newDoc.subjectId ? { ...s, totalDocuments: (s.totalDocuments ?? 0) + 1 } : s
       )
     );
     setProgress((prev) => ({
@@ -247,7 +288,7 @@ export default function DashboardPage() {
 
                     <button
                       type="button"
-                      onClick={() => router.push(`/documents/${selectedDocument.id}`)}
+                      onClick={() => router.push(`/documents/${selectedDocument.id}?tab=summary`)}
                       className="btn btn-secondary w-full justify-start text-xs cursor-pointer py-2"
                     >
                       <FileText size={14} className="text-primary" />
@@ -256,7 +297,7 @@ export default function DashboardPage() {
 
                     <button
                       type="button"
-                      onClick={() => router.push(`/documents/${selectedDocument.id}`)}
+                      onClick={() => router.push(`/documents/${selectedDocument.id}?tab=quiz`)}
                       className="btn btn-secondary w-full justify-start text-xs cursor-pointer py-2"
                     >
                       <HelpCircle size={14} className="text-cta" />
@@ -265,7 +306,7 @@ export default function DashboardPage() {
 
                     <button
                       type="button"
-                      onClick={() => router.push(`/documents/${selectedDocument.id}`)}
+                      onClick={() => router.push(`/documents/${selectedDocument.id}?tab=chat`)}
                       className="btn btn-secondary w-full justify-start text-xs cursor-pointer py-2"
                     >
                       <Bot size={14} className="text-primary" />

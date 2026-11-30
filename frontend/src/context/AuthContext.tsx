@@ -1,14 +1,9 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-
-export interface User {
-  id: string;
-  name: string;
-  email: string;
-  avatarUrl?: string;
-  role?: string;
-}
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import type { User } from '@/types';
+import { authApi } from '@/lib/api';
 
 interface AuthContextType {
   user: User | null;
@@ -17,78 +12,92 @@ interface AuthContextType {
   loginWithGoogle: () => Promise<boolean>;
   register: (name: string, email: string, pass: string) => Promise<boolean>;
   logout: () => void;
+  refreshUser: () => Promise<void>;
+  updateUserState: (updatedUser: User) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Check persisted user on client mount
-  useEffect(() => {
+  // Lấy thông tin user hiện tại nếu có access_token
+  const refreshUser = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+    const token = localStorage.getItem('access_token');
+    if (!token) {
+      setUser(null);
+      setIsLoading(false);
+      return;
+    }
+
     try {
-      const stored = localStorage.getItem('docunest_user');
-      if (stored) {
-        setUser(JSON.parse(stored));
-      }
+      const userData = await authApi.getMe();
+      setUser(userData);
     } catch {
-      // localStorage may fail in SSR or private mode
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('docunest_user');
+      setUser(null);
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  const login = async (email: string): Promise<boolean> => {
+  // Kiểm tra phiên đăng nhập khi component mount
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
+
+  const login = async (email: string, pass: string): Promise<boolean> => {
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 600)); // Simulated API delay
-    const newUser: User = {
-      id: `usr_${Date.now()}`,
-      name: email.split('@')[0],
-      email,
-    };
-    setUser(newUser);
-    localStorage.setItem('docunest_user', JSON.stringify(newUser));
-    setIsLoading(false);
-    return true;
+    try {
+      const tokenRes = await authApi.login({ email, password: pass });
+      localStorage.setItem('access_token', tokenRes.access_token);
+      const userData = await authApi.getMe();
+      setUser(userData);
+      return true;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const register = async (name: string, email: string, pass: string): Promise<boolean> => {
+    setIsLoading(true);
+    try {
+      // 1. Tạo tài khoản trong database
+      await authApi.register({ name, email, password: pass });
+      // 2. Tự động đăng nhập lấy token
+      const tokenRes = await authApi.login({ email, password: pass });
+      localStorage.setItem('access_token', tokenRes.access_token);
+      const userData = await authApi.getMe();
+      setUser(userData);
+      return true;
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const loginWithGoogle = async (): Promise<boolean> => {
-    setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 800));
-    const newUser: User = {
-      id: `usr_google_${Date.now()}`,
-      name: 'Google User',
-      email: 'user@gmail.com',
-    };
-    setUser(newUser);
-    localStorage.setItem('docunest_user', JSON.stringify(newUser));
-    setIsLoading(false);
-    return true;
-  };
-
-  const register = async (name: string, email: string): Promise<boolean> => {
-    setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 700));
-    const newUser: User = {
-      id: `usr_${Date.now()}`,
-      name,
-      email,
-    };
-    setUser(newUser);
-    localStorage.setItem('docunest_user', JSON.stringify(newUser));
-    setIsLoading(false);
-    return true;
+    // Fallback cho demo OAuth: thông báo rõ ràng cho người dùng
+    throw new Error('Tính năng Đăng nhập bằng Google đang được hoàn thiện. Vui lòng đăng ký/đăng nhập bằng email.');
   };
 
   const logout = () => {
-    setUser(null);
     try {
+      localStorage.removeItem('access_token');
       localStorage.removeItem('docunest_user');
     } catch {
       // Ignore
     }
+    setUser(null);
+    router.push('/login');
   };
+
+  const updateUserState = useCallback((updatedUser: User) => {
+    setUser(updatedUser);
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -99,6 +108,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithGoogle,
         register,
         logout,
+        refreshUser,
+        updateUserState,
       }}
     >
       {children}

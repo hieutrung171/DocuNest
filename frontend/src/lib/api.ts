@@ -1,0 +1,722 @@
+import type {
+  User,
+  UserStats,
+  UpdateUserDTO,
+  ChangePasswordDTO,
+  AuthToken,
+  Subject,
+  CreateSubjectDTO,
+  UpdateSubjectDTO,
+  Document,
+  DocumentFileType,
+  DocumentAIStatus,
+  Summary,
+  QuizQuestion,
+  QuizDifficulty,
+  Flashcard,
+  ChatMessage,
+  Citation,
+} from '@/types';
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
+/**
+ * Chuyển đổi đường dẫn media tương đối (/uploads/...) thành URL đầy đủ của Backend
+ */
+export function resolveMediaUrl(path?: string | null): string | null {
+  if (!path) return null;
+  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
+    return path;
+  }
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+export class ApiError extends Error {
+  status: number;
+  data: unknown;
+
+  constructor(status: number, message: string, data?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+  }
+}
+
+/**
+ * Standard fetch wrapper attaching Authorization header, handling JSON parsing,
+ * and redirecting on 401 Unauthorized.
+ */
+export async function apiFetch<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const headers: Record<string, string> = {
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+    ...(options.headers as Record<string, string>),
+  };
+
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('access_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers,
+  });
+
+  // Handle 401 Unauthorized
+  if (response.status === 401) {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('docunest_user');
+
+      // Only redirect if not already on an auth page
+      const currentPath = window.location.pathname;
+      if (currentPath !== '/login' && currentPath !== '/register') {
+        window.location.href = '/login';
+      }
+    }
+  }
+
+  // Handle No Content response
+  if (response.status === 204) {
+    return null as T;
+  }
+
+  let responseData: unknown = null;
+  const contentType = response.headers.get('content-type');
+  if (contentType && contentType.includes('application/json')) {
+    try {
+      responseData = await response.json();
+    } catch {
+      responseData = null;
+    }
+  } else {
+    try {
+      responseData = await response.text();
+    } catch {
+      responseData = null;
+    }
+  }
+
+  if (!response.ok) {
+    let errorDetail = `Lỗi hệ thống (${response.status})`;
+    if (responseData && typeof responseData === 'object' && 'detail' in responseData) {
+      const detail = (responseData as { detail: unknown }).detail;
+      if (typeof detail === 'string') {
+        errorDetail = detail;
+      } else if (Array.isArray(detail) && detail.length > 0) {
+        errorDetail = detail.map((err) => err.msg || JSON.stringify(err)).join(', ');
+      }
+    }
+    throw new ApiError(response.status, errorDetail, responseData);
+  }
+
+  return responseData as T;
+}
+
+/**
+ * Normalizes subject data from backend to ensure both snake_case (FastAPI)
+ * and camelCase (legacy UI components) properties are populated.
+ */
+export function normalizeSubject(sub: Subject): Subject {
+  const color = sub.color_hex || sub.colorHex || '#0D9488';
+  const credits = sub.credit_hours ?? sub.creditHours ?? 3;
+  const userId = sub.user_id || sub.userId || '';
+  const createdAt = sub.created_at || sub.createdAt || new Date().toISOString();
+
+  return {
+    ...sub,
+    color_hex: color,
+    colorHex: color,
+    credit_hours: credits,
+    creditHours: credits,
+    user_id: userId,
+    userId: userId,
+    created_at: createdAt,
+    createdAt: createdAt,
+    totalDocuments: sub.totalDocuments ?? 0,
+    totalQuizzes: sub.totalQuizzes ?? 0,
+    totalFlashcards: sub.totalFlashcards ?? 0,
+    status: sub.status ?? 'active',
+  };
+}
+
+// -------------------------------------------------------------
+// Auth API Endpoints
+// -------------------------------------------------------------
+export const authApi = {
+  /**
+   * Đăng ký tài khoản mới
+   */
+  async register(data: { name: string; email: string; password: string }): Promise<User> {
+    return apiFetch<User>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /**
+   * Đăng nhập lấy access_token
+   */
+  async login(data: { email: string; password: string }): Promise<AuthToken> {
+    return apiFetch<AuthToken>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /**
+   * Lấy thông tin user hiện tại qua JWT Bearer
+   */
+  async getMe(): Promise<User> {
+    return apiFetch<User>('/auth/me', {
+      method: 'GET',
+    });
+  },
+};
+
+// -------------------------------------------------------------
+// Subjects API Endpoints
+// -------------------------------------------------------------
+export const subjectsApi = {
+  /**
+   * Lấy danh sách môn học của người dùng hiện tại
+   */
+  async getAll(): Promise<Subject[]> {
+    const list = await apiFetch<Subject[]>('/subjects', {
+      method: 'GET',
+    });
+    return Array.isArray(list) ? list.map(normalizeSubject) : [];
+  },
+
+  /**
+   * Lấy chi tiết một môn học theo ID
+   */
+  async getById(subjectId: string): Promise<Subject> {
+    const sub = await apiFetch<Subject>(`/subjects/${subjectId}`, {
+      method: 'GET',
+    });
+    return normalizeSubject(sub);
+  },
+
+  /**
+   * Tạo môn học mới
+   */
+  async create(data: CreateSubjectDTO): Promise<Subject> {
+    const payload = {
+      title: data.title,
+      code: data.code || null,
+      description: data.description || null,
+      semester: data.semester || null,
+      credit_hours: data.credit_hours ?? 3,
+      color_hex: data.color_hex || '#0D9488',
+    };
+    const created = await apiFetch<Subject>('/subjects', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return normalizeSubject(created);
+  },
+
+  /**
+   * Cập nhật thông tin môn học
+   */
+  async update(subjectId: string, data: UpdateSubjectDTO): Promise<Subject> {
+    const updated = await apiFetch<Subject>(`/subjects/${subjectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+    return normalizeSubject(updated);
+  },
+
+  /**
+   * Xóa môn học
+   */
+  async delete(subjectId: string): Promise<void> {
+    await apiFetch<void>(`/subjects/${subjectId}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+// -------------------------------------------------------------
+// Users Profile & Settings API Endpoints
+// -------------------------------------------------------------
+export const usersApi = {
+  /**
+   * Lấy thống kê học tập thực tế từ database
+   */
+  async getStats(): Promise<UserStats> {
+    return apiFetch<UserStats>('/users/me/stats', {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * Cập nhật thông tin hồ sơ (họ tên, avatar, preferences)
+   */
+  async updateMe(data: UpdateUserDTO): Promise<User> {
+    return apiFetch<User>('/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /**
+   * Tải ảnh đại diện từ máy tính lên server
+   */
+  async uploadAvatar(file: File): Promise<User> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiFetch<User>('/users/me/avatar', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  /**
+   * Đổi mật khẩu tài khoản
+   */
+  async changePassword(data: ChangePasswordDTO): Promise<{ message: string }> {
+    return apiFetch<{ message: string }>('/users/me/change-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /**
+   * Xuất toàn bộ dữ liệu học tập dạng JSON
+   */
+  async exportData(): Promise<Record<string, unknown>> {
+    return apiFetch<Record<string, unknown>>('/users/me/export', {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * Xóa tài khoản vĩnh viễn (cần xác nhận mật khẩu)
+   */
+  async deleteAccount(password: string): Promise<void> {
+    await apiFetch<void>('/users/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    });
+  },
+};
+
+// -------------------------------------------------------------
+// Documents API Endpoints
+// -------------------------------------------------------------
+interface BackendDocument {
+  id: string;
+  user_id: string;
+  subject_id: string;
+  title: string;
+  original_name: string;
+  storage_path: string;
+  file_type: string;
+  mime_type: string;
+  file_size: number;
+  ai_status: string;
+  processing_progress: number;
+  error_message?: string | null;
+  page_count?: number | null;
+  word_count?: number | null;
+  extracted_text?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function normalizeDocument(raw: BackendDocument): Document {
+  return {
+    id: raw.id,
+    title: raw.title,
+    originalName: raw.original_name,
+    fileUrl: resolveMediaUrl(raw.storage_path) || raw.storage_path,
+    fileType: (raw.file_type || 'pdf') as DocumentFileType,
+    fileSize: raw.file_size,
+    subjectId: raw.subject_id,
+    aiStatus: (raw.ai_status || 'uploaded') as DocumentAIStatus,
+    processingProgress: raw.processing_progress ?? 100,
+    errorMessage: raw.error_message || undefined,
+    metadata: {
+      pageCount: raw.page_count ?? undefined,
+      wordCount: raw.word_count ?? undefined,
+    },
+    userId: raw.user_id,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+  };
+}
+
+export const documentsApi = {
+  /**
+   * Lấy danh sách tài liệu của người dùng hiện tại (có thể lọc theo môn học)
+   */
+  async getAll(subjectId?: string): Promise<Document[]> {
+    const query =
+      subjectId && subjectId !== 'all'
+        ? `?subject_id=${encodeURIComponent(subjectId)}`
+        : '';
+    const list = await apiFetch<BackendDocument[]>(`/documents${query}`, {
+      method: 'GET',
+    });
+    return Array.isArray(list) ? list.map(normalizeDocument) : [];
+  },
+
+  /**
+   * Tải tài liệu mới lên Backend (lưu ổ cứng + trích xuất text + lưu PostgreSQL)
+   */
+  async upload(file: File, subjectId: string, title?: string): Promise<Document> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('subject_id', subjectId);
+    if (title && title.trim()) {
+      formData.append('title', title.trim());
+    }
+    const created = await apiFetch<BackendDocument>('/documents/upload', {
+      method: 'POST',
+      body: formData,
+    });
+    return normalizeDocument(created);
+  },
+
+  /**
+   * Lấy chi tiết tài liệu bao gồm văn bản đã trích xuất
+   */
+  async getById(
+    documentId: string
+  ): Promise<Document & { extractedText?: string | null }> {
+    const raw = await apiFetch<BackendDocument>(`/documents/${documentId}`, {
+      method: 'GET',
+    });
+    return {
+      ...normalizeDocument(raw),
+      extractedText: raw.extracted_text ?? null,
+    };
+  },
+
+  /**
+   * Xóa tài liệu khỏi cả ổ cứng và PostgreSQL
+   */
+  async delete(documentId: string): Promise<void> {
+    await apiFetch<void>(`/documents/${documentId}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+// -------------------------------------------------------------
+// AI Workspace Endpoints (Summary, Quiz, Flashcard, RAG Chat)
+// -------------------------------------------------------------
+interface BackendSummary {
+  id: string;
+  user_id: string;
+  document_id: string;
+  title: string;
+  short_overview: string;
+  bullet_points: string[];
+  key_concepts: { term: string; definition: string; pageReference?: number }[];
+  keywords: string[];
+  estimated_reading_minutes: number;
+  generated_by_model: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface BackendQuizQuestion {
+  id: string;
+  user_id: string;
+  document_id: string;
+  subject_id: string;
+  question: string;
+  options: { id: string; text: string; isCorrect: boolean }[];
+  explanation: string;
+  difficulty: QuizDifficulty;
+  reference_snippet?: string | null;
+  reference_page?: number | null;
+  tags: string[];
+  created_at: string;
+}
+
+interface BackendFlashcard {
+  id: string;
+  user_id: string;
+  document_id: string;
+  subject_id: string;
+  front_content: string;
+  back_content: string;
+  hint?: string | null;
+  mastery_level: 'new' | 'learning' | 'reviewing' | 'mastered';
+  ease_factor: number;
+  interval_days: number;
+  repetitions: number;
+  next_review_date: string;
+  last_reviewed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface BackendChatMessage {
+  id: string;
+  user_id: string;
+  document_id?: string | null;
+  subject_id?: string | null;
+  conversation_id: string;
+  sender: 'user' | 'assistant' | 'system';
+  content: string;
+  citations: Citation[];
+  created_at: string;
+}
+
+function normalizeSummary(raw: BackendSummary): Summary {
+  return {
+    id: raw.id,
+    documentId: raw.document_id,
+    title: raw.title,
+    shortOverview: raw.short_overview,
+    bulletPoints: raw.bullet_points || [],
+    keyConcepts: raw.key_concepts || [],
+    keywords: raw.keywords || [],
+    estimatedReadingMinutes: raw.estimated_reading_minutes || 3,
+    generatedByModel: raw.generated_by_model || 'gemini-2.5-flash',
+    version: raw.version || 1,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+  };
+}
+
+function normalizeQuiz(raw: BackendQuizQuestion): QuizQuestion {
+  return {
+    id: raw.id,
+    documentId: raw.document_id,
+    subjectId: raw.subject_id,
+    question: raw.question,
+    options: raw.options || [],
+    explanation: raw.explanation,
+    difficulty: raw.difficulty || 'medium',
+    referenceSnippet: raw.reference_snippet || undefined,
+    referencePage: raw.reference_page || undefined,
+    tags: raw.tags || [],
+    createdAt: raw.created_at,
+  };
+}
+
+function normalizeFlashcard(raw: BackendFlashcard): Flashcard {
+  return {
+    id: raw.id,
+    documentId: raw.document_id,
+    subjectId: raw.subject_id,
+    frontContent: raw.front_content,
+    backContent: raw.back_content,
+    hint: raw.hint || undefined,
+    masteryLevel: raw.mastery_level || 'new',
+    easeFactor: raw.ease_factor ?? 2.5,
+    intervalDays: raw.interval_days ?? 1,
+    repetitions: raw.repetitions ?? 0,
+    nextReviewDate: raw.next_review_date,
+    lastReviewedAt: raw.last_reviewed_at || undefined,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+  };
+}
+
+function normalizeChatMessage(raw: BackendChatMessage): ChatMessage {
+  return {
+    id: raw.id,
+    conversationId: raw.conversation_id,
+    sender: raw.sender,
+    content: raw.content,
+    citations: raw.citations || [],
+    status: 'completed',
+    createdAt: raw.created_at,
+  };
+}
+
+export const aiApi = {
+  async listSummaries(subjectId?: string): Promise<Summary[]> {
+    const query =
+      subjectId && subjectId !== 'all'
+        ? `?subject_id=${encodeURIComponent(subjectId)}`
+        : '';
+    const list = await apiFetch<BackendSummary[]>(`/ai/summaries${query}`, {
+      method: 'GET',
+    });
+    return Array.isArray(list) ? list.map(normalizeSummary) : [];
+  },
+
+  async getDocumentSummary(documentId: string): Promise<Summary | null> {
+    const raw = await apiFetch<BackendSummary | null>(
+      `/ai/documents/${documentId}/summary`,
+      { method: 'GET' }
+    );
+    return raw ? normalizeSummary(raw) : null;
+  },
+
+  async generateSummary(documentId: string): Promise<Summary> {
+    const raw = await apiFetch<BackendSummary>(
+      `/ai/documents/${documentId}/summary`,
+      { method: 'POST' }
+    );
+    return normalizeSummary(raw);
+  },
+
+  async listQuizzes(params?: {
+    subjectId?: string;
+    documentId?: string;
+  }): Promise<QuizQuestion[]> {
+    const qs = new URLSearchParams();
+    if (params?.subjectId && params.subjectId !== 'all') {
+      qs.set('subject_id', params.subjectId);
+    }
+    if (params?.documentId && params.documentId !== 'all') {
+      qs.set('document_id', params.documentId);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const list = await apiFetch<BackendQuizQuestion[]>(`/ai/quizzes${suffix}`, {
+      method: 'GET',
+    });
+    return Array.isArray(list) ? list.map(normalizeQuiz) : [];
+  },
+
+  async generateQuiz(
+    documentId: string,
+    count: number,
+    difficulty: QuizDifficulty
+  ): Promise<QuizQuestion[]> {
+    const list = await apiFetch<BackendQuizQuestion[]>(
+      `/ai/documents/${documentId}/quizzes`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ count, difficulty }),
+      }
+    );
+    return Array.isArray(list) ? list.map(normalizeQuiz) : [];
+  },
+
+  async listFlashcards(documentId: string): Promise<Flashcard[]> {
+    const list = await apiFetch<BackendFlashcard[]>(
+      `/ai/documents/${documentId}/flashcards`,
+      { method: 'GET' }
+    );
+    return Array.isArray(list) ? list.map(normalizeFlashcard) : [];
+  },
+
+  async generateFlashcards(documentId: string, count = 8): Promise<Flashcard[]> {
+    const list = await apiFetch<BackendFlashcard[]>(
+      `/ai/documents/${documentId}/flashcards`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ count }),
+      }
+    );
+    return Array.isArray(list) ? list.map(normalizeFlashcard) : [];
+  },
+
+  async createManualFlashcard(
+    documentId: string,
+    frontContent: string,
+    backContent: string,
+    hint?: string
+  ): Promise<Flashcard> {
+    const raw = await apiFetch<BackendFlashcard>(
+      `/ai/documents/${documentId}/flashcards/manual`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          front_content: frontContent,
+          back_content: backContent,
+          hint: hint || null,
+        }),
+      }
+    );
+    return normalizeFlashcard(raw);
+  },
+
+  async rateFlashcard(
+    cardId: string,
+    rating: 'again' | 'good' | 'easy'
+  ): Promise<Flashcard> {
+    const raw = await apiFetch<BackendFlashcard>(`/ai/flashcards/${cardId}/rate`, {
+      method: 'PATCH',
+      body: JSON.stringify({ rating }),
+    });
+    return normalizeFlashcard(raw);
+  },
+
+  async listChatMessages(params?: {
+    documentId?: string;
+    subjectId?: string;
+    conversationId?: string;
+  }): Promise<ChatMessage[]> {
+    const qs = new URLSearchParams();
+    if (params?.documentId && params.documentId !== 'all') {
+      qs.set('document_id', params.documentId);
+    }
+    if (params?.subjectId && params.subjectId !== 'all') {
+      qs.set('subject_id', params.subjectId);
+    }
+    if (params?.conversationId) {
+      qs.set('conversation_id', params.conversationId);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const list = await apiFetch<BackendChatMessage[]>(
+      `/ai/chat/messages${suffix}`,
+      { method: 'GET' }
+    );
+    return Array.isArray(list) ? list.map(normalizeChatMessage) : [];
+  },
+
+  async sendChatMessage(payload: {
+    query: string;
+    documentId?: string;
+    subjectId?: string;
+    conversationId?: string;
+  }): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
+    const res = await apiFetch<{
+      user_message: BackendChatMessage;
+      assistant_message: BackendChatMessage;
+    }>('/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        query: payload.query,
+        document_id:
+          payload.documentId && payload.documentId !== 'all'
+            ? payload.documentId
+            : null,
+        subject_id:
+          payload.subjectId && payload.subjectId !== 'all'
+            ? payload.subjectId
+            : null,
+        conversation_id: payload.conversationId || null,
+      }),
+    });
+    return {
+      userMessage: normalizeChatMessage(res.user_message),
+      assistantMessage: normalizeChatMessage(res.assistant_message),
+    };
+  },
+
+  async clearChatMessages(params?: {
+    documentId?: string;
+    conversationId?: string;
+  }): Promise<void> {
+    const qs = new URLSearchParams();
+    if (params?.documentId) qs.set('document_id', params.documentId);
+    if (params?.conversationId) qs.set('conversation_id', params.conversationId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    await apiFetch<void>(`/ai/chat/messages${suffix}`, {
+      method: 'DELETE',
+    });
+  },
+};

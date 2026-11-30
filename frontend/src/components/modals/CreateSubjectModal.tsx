@@ -1,6 +1,9 @@
+'use client';
+
 import React, { useState } from 'react';
 import { X, Plus, FolderPlus, AlertCircle } from 'lucide-react';
 import type { Subject } from '@/types';
+import { subjectsApi } from '@/lib/api';
 
 interface CreateSubjectModalProps {
   isOpen: boolean;
@@ -31,35 +34,42 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
   const [description, setDescription] = useState('');
   const [colorHex, setColorHex] = useState(colorPresets[0]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) {
+    setErrorMsg(null);
+
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
       setErrorMsg('Vui lòng nhập tên môn học.');
       return;
     }
 
-    const newSubject: Subject = {
-      id: `subj_${Date.now()}`,
-      title: title.trim(),
-      code: code.trim().toUpperCase(),
-      description: description.trim() || undefined,
-      semester,
-      creditHours,
-      colorHex,
-      totalDocuments: 0,
-      totalQuizzes: 0,
-      totalFlashcards: 0,
-      status: 'active',
-      userId: 'user_default',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    try {
+      setIsSubmitting(true);
+      const created = await subjectsApi.create({
+        title: trimmedTitle,
+        code: code.trim() || null,
+        description: description.trim() || null,
+        semester: semester.trim() || null,
+        credit_hours: creditHours,
+        color_hex: colorHex,
+      });
 
-    onCreateSubject(newSubject);
-    handleResetAndClose();
+      onCreateSubject(created);
+      handleResetAndClose();
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setErrorMsg(err.message);
+      } else {
+        setErrorMsg('Không thể tạo môn học. Vui lòng kiểm tra lại kết nối.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleResetAndClose = () => {
@@ -192,17 +202,23 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
           <div className="dms-modal-footer">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={handleResetAndClose}
-              className="btn btn-secondary text-xs cursor-pointer"
+              className="btn btn-secondary text-xs cursor-pointer disabled:opacity-50"
             >
               Hủy
             </button>
             <button
               type="submit"
-              className="btn btn-primary text-xs cursor-pointer inline-flex items-center gap-1.5"
+              disabled={isSubmitting}
+              className="btn btn-primary text-xs cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
             >
-              <Plus size={15} />
-              <span>Tạo môn học</span>
+              {isSubmitting ? (
+                <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <Plus size={15} />
+              )}
+              <span>{isSubmitting ? 'Đang tạo...' : 'Tạo môn học'}</span>
             </button>
           </div>
         </form>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Sparkles,
@@ -16,16 +16,30 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { Subject, Summary } from '@/types';
+import { aiApi, subjectsApi } from '@/lib/api';
 
 export default function SummariesPage() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('all');
 
-  // NO mock data: starts cleanly empty
-  const [subjects] = useState<Subject[]>([]);
-  const [summaries] = useState<Summary[]>([]);
-  const [isLoading] = useState<boolean>(false);
+  // Real subjects & summaries from Backend
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [summaries, setSummaries] = useState<Summary[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    subjectsApi.getAll().then(setSubjects).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setIsLoading(true);
+    aiApi
+      .listSummaries(selectedSubjectId)
+      .then(setSummaries)
+      .catch(() => setSummaries([]))
+      .finally(() => setIsLoading(false));
+  }, [selectedSubjectId]);
 
   return (
     <div className="dms-app-layout">

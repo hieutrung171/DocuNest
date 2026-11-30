@@ -1,58 +1,62 @@
 /**
  * Subject (Môn học / Học phần) Interface
- * Quản lý thông tin môn học, tổ chức tài liệu và tiến độ học tập.
+ * Khớp 100% với FastAPI SubjectResponse và hỗ trợ UI DocuNest.
  */
 
 export interface Subject {
-  /** Định danh duy nhất của môn học */
+  /** Định danh duy nhất của môn học (UUID) */
   id: string;
 
-  /** Tên môn học (vd: "Cấu trúc dữ liệu và giải thuật") */
+  /** ID của người dùng sở hữu */
+  user_id: string;
+
+  /** Tên môn học */
   title: string;
 
   /** Mã học phần (vd: "IT3010", "MATH101") */
-  code: string;
+  code?: string | null;
 
   /** Mô tả tóm tắt môn học */
-  description?: string;
-
-  /** Tên biểu tượng (từ Lucide Icons, vd: "Binary", "Calculator", "BookOpen") */
-  icon?: string;
-
-  /** Màu chủ đạo định danh môn học dạng mã HEX (vd: "#0D9488") */
-  colorHex?: string;
+  description?: string | null;
 
   /** Học kỳ / Năm học (vd: "Học kỳ 1 - 2026") */
-  semester?: string;
+  semester?: string | null;
 
   /** Số tín chỉ học phần */
-  creditHours?: number;
+  credit_hours: number;
 
-  /** Tổng số tài liệu đã tải lên môn học */
-  totalDocuments: number;
-
-  /** Tổng số câu trắc nghiệm đã tạo */
-  totalQuizzes: number;
-
-  /** Tổng số thẻ flashcard đã tạo */
-  totalFlashcards: number;
-
-  /** Trạng thái lưu trữ (active: đang học, archived: đã hoàn thành) */
-  status: 'active' | 'archived';
-
-  /** ID của người dùng sở hữu */
-  userId: string;
+  /** Màu chủ đạo định danh môn học dạng mã HEX (vd: "#0D9488") */
+  color_hex: string;
 
   /** Thời gian tạo */
-  createdAt: string;
+  created_at: string;
 
-  /** Thời gian cập nhật gần nhất */
-  updatedAt: string;
+  // Frontend helper & legacy aliases
+  colorHex?: string;
+  creditHours?: number;
+  userId?: string;
+  createdAt?: string;
+  totalDocuments?: number;
+  totalQuizzes?: number;
+  totalFlashcards?: number;
+  status?: 'active' | 'archived';
+  icon?: string;
 }
 
-export type CreateSubjectDTO = Omit<
-  Subject,
-  'id' | 'totalDocuments' | 'totalQuizzes' | 'totalFlashcards' | 'createdAt' | 'updatedAt'
->;
+export interface CreateSubjectDTO {
+  title: string;
+  code?: string | null;
+  description?: string | null;
+  semester?: string | null;
+  credit_hours?: number;
+  color_hex?: string;
+}
 
-export type UpdateSubjectDTO = Partial<CreateSubjectDTO>;
+export interface UpdateSubjectDTO {
+  title?: string;
+  code?: string | null;
+  description?: string | null;
+  semester?: string | null;
+  credit_hours?: number;
+  color_hex?: string;
+}
