@@ -6,10 +6,7 @@ import {
   UploadCloud,
   FileText,
   AlertCircle,
-  CheckCircle2,
   Clock,
-  Sparkles,
-  ArrowRight
 } from 'lucide-react';
 import type { Subject, Document } from '@/types';
 import { documentsApi } from '@/lib/api';
@@ -19,6 +16,7 @@ interface UploadModalProps {
   onClose: () => void;
   subjects: Subject[];
   initialSubjectId?: string;
+  initialFile?: File | null;
   onUploadSuccess: (newDocument: Document) => void;
 }
 
@@ -27,6 +25,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   onClose,
   subjects,
   initialSubjectId,
+  initialFile = null,
   onUploadSuccess,
 }) => {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
@@ -48,15 +47,39 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync selectedSubjectId when modal opens or subjects list loads
+  // Sync selectedSubjectId and optional dropped initialFile when modal opens
   useEffect(() => {
     if (!isOpen) return;
-    if (initialSubjectId && initialSubjectId !== 'all') {
+    if (
+      initialSubjectId &&
+      initialSubjectId !== 'all' &&
+      subjects.some((s) => s.id === initialSubjectId)
+    ) {
       setSelectedSubjectId(initialSubjectId);
-    } else if (subjects.length > 0 && !subjects.some((s) => s.id === selectedSubjectId)) {
-      setSelectedSubjectId(subjects[0].id);
+    } else if (subjects.length > 0) {
+      setSelectedSubjectId((prev) =>
+        subjects.some((s) => s.id === prev) ? prev : subjects[0].id,
+      );
     }
-  }, [isOpen, initialSubjectId, subjects, selectedSubjectId]);
+  }, [isOpen, initialSubjectId, subjects]);
+
+  useEffect(() => {
+    if (!isOpen || !initialFile) return;
+    setErrorMsg(null);
+    const validExtensions = ['pdf', 'docx', 'pptx', 'txt', 'md'];
+    const ext = initialFile.name.split('.').pop()?.toLowerCase();
+    if (!ext || !validExtensions.includes(ext)) {
+      setErrorMsg('Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp .PDF, .DOCX, .PPTX, .TXT hoặc .MD.');
+      return;
+    }
+    if (initialFile.size > 50 * 1024 * 1024) {
+      setErrorMsg('Dung lượng tệp vượt quá giới hạn 50MB.');
+      return;
+    }
+    setSelectedFile(initialFile);
+    const baseName = initialFile.name.substring(0, initialFile.name.lastIndexOf('.')) || initialFile.name;
+    setDocumentTitle(baseName);
+  }, [isOpen, initialFile]);
 
   if (!isOpen) return null;
 
@@ -148,6 +171,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   };
 
   const handleResetAndClose = () => {
+    if (isUploading) return;
     setSelectedFile(null);
     setDocumentTitle('');
     setIsUploading(false);

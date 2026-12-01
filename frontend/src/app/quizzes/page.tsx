@@ -53,6 +53,7 @@ export default function QuizzesPage() {
       {/* Main Workspace */}
       <div className="dms-workspace">
         <Header
+          pageTitle="Ngân hàng Quiz"
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
         />

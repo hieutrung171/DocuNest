@@ -4,13 +4,13 @@ import {
   Copy,
   Check,
   RotateCw,
-  BookOpen,
   Clock,
   Layers,
-  FileCheck
+  FileCheck,
 } from 'lucide-react';
 import type { Summary } from '@/types';
 import { SummarySkeleton } from './WorkspaceSkeletons';
+import { RichText } from '@/components/common/RichText';
 
 interface SummaryTabProps {
   summary: Summary | null;
@@ -105,9 +105,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
           <h3 className="text-base font-bold text-text-primary tracking-tight mb-2">
             {summary.title}
           </h3>
-          <p className="text-text-secondary leading-relaxed bg-primary-subtle/50 p-3.5 rounded-xl border border-primary-200/60 text-xs md:text-sm">
-            {summary.shortOverview}
-          </p>
+          <div className="text-text-secondary leading-relaxed bg-primary-subtle/50 p-3.5 rounded-xl border border-primary-200/60 text-xs md:text-sm">
+            <RichText content={summary.shortOverview} />
+          </div>
         </div>
 
         {/* Bullet Points */}
@@ -123,7 +123,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                 className="flex items-start gap-2.5 text-xs text-text-secondary leading-relaxed p-2 rounded-lg hover:bg-canvas transition-colors"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0"></span>
-                <span>{point}</span>
+                <RichText content={point} className="flex-1" />
               </li>
             ))}
           </ul>
@@ -156,9 +156,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                     </button>
                   )}
                 </div>
-                <p className="text-xs text-text-muted leading-relaxed">
-                  {item.definition}
-                </p>
+                <div className="text-xs text-text-muted leading-relaxed">
+                  <RichText content={item.definition} />
+                </div>
               </div>
             ))}
           </div>

@@ -10,6 +10,8 @@ from app.core.config import settings
 FALLBACK_MODELS = [
     "gemini-3.1-flash-lite",
     "gemini-3.6-flash",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
 ]
 
 
@@ -83,6 +85,67 @@ def _call_gemini_with_fallback(prompt: str, expect_json: bool = False) -> tuple[
     raise HTTPException(
         status_code=status.HTTP_502_BAD_GATEWAY,
         detail=f"Các model Gemini hiện đang bận hoặc không khả dụng: {last_exc}",
+    )
+
+
+def ocr_pdf_bytes_with_gemini(
+    pdf_bytes: bytes,
+    page_start: int = 1,
+    page_end: int | None = None,
+) -> str:
+    """Đọc nội dung tài liệu PDF scan/ảnh bằng Gemini Multimodal và trả về Markdown + LaTeX."""
+    from google.genai import types
+
+    client = _get_gemini_client()
+    candidates: list[str] = []
+    for m in [settings.gemini_model, *FALLBACK_MODELS]:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    page_hint = (
+        f"từ trang {page_start} đến trang {page_end}"
+        if page_end and page_end >= page_start
+        else f"bắt đầu từ trang {page_start}"
+    )
+    prompt = f"""Hãy thực hiện OCR và trích xuất toàn bộ nội dung văn bản trong tệp PDF đính kèm ({page_hint}).
+
+Yêu cầu:
+1. Giữ nguyên ngôn ngữ gốc (tiếng Việt có dấu chính xác).
+2. Trình bày sạch theo Markdown (tiêu đề, danh sách gạch đầu dòng, bảng biểu nếu có).
+3. Với công thức Toán, Vật lý, Hóa học trong ảnh: chuyển sang cú pháp LaTeX chuẩn dùng `$...$` (inline) hoặc `$$...$$` (block).
+4. Đánh dấu phân tách từng trang theo mẫu `--- Trang X ---`.
+5. Chỉ trả về nội dung đã trích xuất, không thêm lời bình luận thừa."""
+
+    pdf_part = types.Part.from_bytes(
+        data=pdf_bytes,
+        mime_type="application/pdf",
+    )
+    gen_config = types.GenerateContentConfig(
+        thinking_config=types.ThinkingConfig(thinking_budget=0),
+    )
+
+    last_exc: Exception | None = None
+    for model_name in candidates:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=[pdf_part, prompt],
+                config=gen_config,
+            )
+            return (response.text or "").strip()
+        except Exception as exc:
+            last_exc = exc
+            err_str = str(exc)
+            if any(
+                code in err_str
+                for code in ("503", "429", "404", "400", "UNAVAILABLE", "NOT_FOUND")
+            ):
+                continue
+            raise
+
+    raise HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=f"Không thể quét OCR tài liệu bằng Gemini: {last_exc}",
     )
 
 

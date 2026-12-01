@@ -406,6 +406,21 @@ export const documentsApi = {
   },
 
   /**
+   * Quét OCR bằng Gemini cho tệp PDF scan / ảnh công thức
+   */
+  async runOcr(
+    documentId: string
+  ): Promise<Document & { extractedText?: string | null }> {
+    const raw = await apiFetch<BackendDocument>(`/documents/${documentId}/ocr`, {
+      method: 'POST',
+    });
+    return {
+      ...normalizeDocument(raw),
+      extractedText: raw.extracted_text ?? null,
+    };
+  },
+
+  /**
    * Xóa tài liệu khỏi cả ổ cứng và PostgreSQL
    */
   async delete(documentId: string): Promise<void> {

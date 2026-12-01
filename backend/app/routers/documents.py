@@ -1,19 +1,33 @@
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.models.document import Document
 from app.models.subject import Subject
 from app.models.user import User
 from app.routers.dependencies import get_current_user
 from app.schemas.document import DocumentDetailResponse, DocumentResponse
-from app.services.document_processor import extract_text_from_file
+from app.services.document_processor import (
+    extract_text_from_file,
+    is_likely_scanned_pdf,
+    ocr_pdf_file_with_gemini,
+)
 from app.services.rag_service import delete_document_chunks, index_document_chunks
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -57,6 +71,52 @@ def _resolve_disk_path(storage_path: str) -> Path:
     return (settings.upload_dir / relative).resolve()
 
 
+def _has_gemini_key() -> bool:
+    api_key = (settings.gemini_api_key or "").strip()
+    return bool(api_key and api_key != "your-gemini-api-key-here")
+
+
+def _run_background_pdf_ocr(document_id: str, disk_path: Path) -> None:
+    """Chạy Gemini OCR ở nền cho PDF scan, sau đó cập nhật PostgreSQL và ChromaDB."""
+    db = SessionLocal()
+    try:
+        doc = db.scalar(select(Document).where(Document.id == document_id))
+        if doc is None or not disk_path.is_file():
+            return
+
+        ocr_text, page_count, word_count = ocr_pdf_file_with_gemini(disk_path)
+        if ocr_text and (word_count or 0) >= (doc.word_count or 0):
+            doc.extracted_text = ocr_text
+            doc.word_count = word_count
+            if page_count:
+                doc.page_count = page_count
+
+        doc.ai_status = "ready" if doc.extracted_text else "uploaded"
+        doc.processing_progress = 100
+        db.commit()
+
+        if doc.extracted_text:
+            index_document_chunks(
+                document_id=doc.id,
+                user_id=doc.user_id,
+                subject_id=doc.subject_id,
+                document_title=doc.title,
+                text=doc.extracted_text,
+            )
+    except Exception:
+        db.rollback()
+        try:
+            doc = db.scalar(select(Document).where(Document.id == document_id))
+            if doc is not None:
+                doc.ai_status = "ready" if doc.extracted_text else "uploaded"
+                doc.processing_progress = 100
+                db.commit()
+        except Exception:
+            pass
+    finally:
+        db.close()
+
+
 @router.get("", response_model=list[DocumentResponse])
 def list_documents(
     subject_id: str | None = Query(default=None),
@@ -76,6 +136,7 @@ def list_documents(
     status_code=status.HTTP_201_CREATED,
 )
 async def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     subject_id: str = Form(...),
     title: str | None = Form(default=None),
@@ -131,7 +192,13 @@ async def upload_document(
 
     # 5. Trích xuất văn bản thật từ tệp (sẵn sàng cho AI / ChromaDB)
     extracted_text, page_count, word_count = extract_text_from_file(disk_path, file_type)
-    ai_status = "ready" if extracted_text else "uploaded"
+    should_auto_ocr = (
+        file_type == "pdf"
+        and is_likely_scanned_pdf(page_count, word_count)
+        and _has_gemini_key()
+    )
+    ai_status = "extracting" if should_auto_ocr else ("ready" if extracted_text else "uploaded")
+    processing_progress = 40 if should_auto_ocr else 100
 
     clean_title = (title or "").strip() or Path(original_name).stem or original_name
 
@@ -146,7 +213,7 @@ async def upload_document(
         mime_type=mime_type,
         file_size=len(content),
         ai_status=ai_status,
-        processing_progress=100,
+        processing_progress=processing_progress,
         extracted_text=extracted_text,
         page_count=page_count,
         word_count=word_count,
@@ -155,9 +222,12 @@ async def upload_document(
     db.commit()
     db.refresh(doc)
 
-    # 7. Tự động đánh chỉ mục vào ChromaDB cho tính năng Chat RAG
-    if extracted_text:
-        index_document_chunks(
+    # 7. Nếu là PDF scan thì chạy nền Gemini OCR; ngược lại chỉ mục ChromaDB ngay ở nền
+    if should_auto_ocr:
+        background_tasks.add_task(_run_background_pdf_ocr, doc.id, disk_path)
+    elif extracted_text:
+        background_tasks.add_task(
+            index_document_chunks,
             document_id=doc.id,
             user_id=current_user.id,
             subject_id=subject.id,
@@ -165,6 +235,55 @@ async def upload_document(
             text=extracted_text,
         )
 
+    return doc
+
+
+@router.post("/{document_id}/ocr", response_model=DocumentDetailResponse)
+def run_document_ocr(
+    document_id: str,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Document:
+    """Quét OCR bằng Gemini cho tệp PDF scan hoặc PDF chứa nhiều ảnh công thức."""
+    doc = _get_owned_document(db, document_id, current_user.id)
+    if doc.file_type != "pdf":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Chỉ hỗ trợ quét OCR AI cho tệp định dạng PDF.",
+        )
+
+    disk_path = _resolve_disk_path(doc.storage_path)
+    if not disk_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy tệp PDF gốc trên máy chủ.",
+        )
+
+    ocr_text, page_count, word_count = ocr_pdf_file_with_gemini(disk_path)
+    if not ocr_text:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Không trích xuất được nội dung văn bản từ tệp PDF này.",
+        )
+
+    doc.extracted_text = ocr_text
+    doc.word_count = word_count
+    if page_count:
+        doc.page_count = page_count
+    doc.ai_status = "ready"
+    doc.processing_progress = 100
+    db.commit()
+    db.refresh(doc)
+
+    background_tasks.add_task(
+        index_document_chunks,
+        document_id=doc.id,
+        user_id=current_user.id,
+        subject_id=doc.subject_id,
+        document_title=doc.title,
+        text=ocr_text,
+    )
     return doc
 
 

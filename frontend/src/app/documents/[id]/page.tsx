@@ -13,9 +13,15 @@ import {
   AlertCircle,
   X,
   GripVertical,
+  FileText,
+  Share2,
+  Check,
+  Columns2,
+  Maximize2,
 } from 'lucide-react';
 import type {
   Document,
+  DocumentFileType,
   Summary,
   ChatMessage,
   QuizQuestion,
@@ -23,6 +29,7 @@ import type {
   QuizDifficulty,
 } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
 import { aiApi, documentsApi } from '@/lib/api';
 import { DocumentViewer } from '@/components/document-workspace/DocumentViewer';
 import { SummaryTab } from '@/components/document-workspace/SummaryTab';
@@ -32,6 +39,17 @@ import { FlashcardTab } from '@/components/document-workspace/FlashcardTab';
 import { DocumentViewerSkeleton } from '@/components/document-workspace/WorkspaceSkeletons';
 
 type ActiveTab = 'summary' | 'chat' | 'quiz' | 'flashcards';
+type MobileViewMode = 'viewer' | 'ai';
+type DesktopLayoutMode = 'split' | 'viewer' | 'ai';
+
+const FILE_BADGE_CLASSES: Record<DocumentFileType, string> = {
+  pdf: 'badge-pdf',
+  docx: 'badge-doc',
+  pptx: 'badge-ppt',
+  txt: 'badge-code',
+  md: 'badge-code',
+  image: 'badge-img',
+};
 
 export default function DocumentWorkspacePage({
   params,
@@ -42,12 +60,28 @@ export default function DocumentWorkspacePage({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isLoading: isAuthLoading } = useAuth();
+  const { showToast } = useToast();
 
   const initialTabParam = searchParams.get('tab') as ActiveTab | null;
   const validTabs: ActiveTab[] = ['summary', 'chat', 'quiz', 'flashcards'];
   const [activeTab, setActiveTab] = useState<ActiveTab>(
     initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : 'summary'
   );
+  const [mobileView, setMobileView] = useState<MobileViewMode>('viewer');
+  const [desktopLayout, setDesktopLayout] = useState<DesktopLayoutMode>('split');
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+
+  // ESC exits Zen Focus Mode back to split view
+  useEffect(() => {
+    if (desktopLayout === 'split') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDesktopLayout('split');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [desktopLayout]);
 
   // Split pane resize state
   const [leftWidthPercent, setLeftWidthPercent] = useState(55);
@@ -72,6 +106,7 @@ export default function DocumentWorkspacePage({
   const [isFlashcardLoading, setIsFlashcardLoading] = useState(false);
 
   const [aiError, setAiError] = useState<string | null>(null);
+  const [isOcrLoading, setIsOcrLoading] = useState(false);
   const [targetPage, setTargetPage] = useState<number | undefined>(undefined);
 
   // Redirect unauthenticated users
@@ -126,33 +161,108 @@ export default function DocumentWorkspacePage({
     };
   }, [user, documentId]);
 
-  // Split pane dragging handlers
-  const handleMouseDown = () => {
+  // Poll document detail while background Auto-OCR is extracting scanned PDF
+  const docId = document?.id;
+  const docAiStatus = document?.aiStatus;
+  useEffect(() => {
+    if (!user || !docId || docAiStatus !== 'extracting') return;
+    let active = true;
+
+    const interval = window.setInterval(async () => {
+      try {
+        const updated = await documentsApi.getById(docId);
+        if (!active) return;
+        setDocument(updated);
+        setExtractedText(updated.extractedText ?? null);
+        if (updated.aiStatus !== 'extracting') {
+          showToast('Đã quét OCR xong nội dung tài liệu!', 'success');
+        }
+      } catch {
+        // ignore transient polling error
+      }
+    }, 3000);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [user, docId, docAiStatus, showToast]);
+
+  const handleRunOcr = async () => {
+    if (!document || isOcrLoading) return;
+    setAiError(null);
+    setIsOcrLoading(true);
+    try {
+      const updated = await documentsApi.runOcr(document.id);
+      setDocument(updated);
+      setExtractedText(updated.extractedText ?? null);
+      const count = updated.metadata?.wordCount ?? 0;
+      showToast(`Quét OCR hoàn tất! Đã đọc được ${count.toLocaleString('vi-VN')} từ.`, 'success');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Không thể quét OCR tài liệu.';
+      setAiError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsOcrLoading(false);
+    }
+  };
+
+  // Split pane dragging handlers (Pointer + Keyboard + Double-click reset)
+  const handlePointerDown = () => {
     isResizingRef.current = true;
     window.document.body.style.cursor = 'col-resize';
   };
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
       if (!isResizingRef.current) return;
       const newPercent = (e.clientX / window.innerWidth) * 100;
-      if (newPercent > 30 && newPercent < 72) {
+      if (newPercent >= 30 && newPercent <= 72) {
         setLeftWidthPercent(newPercent);
       }
     };
-    const handleMouseUp = () => {
+    const handlePointerUp = () => {
       if (isResizingRef.current) {
         isResizingRef.current = false;
         window.document.body.style.cursor = 'default';
       }
     };
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
     };
   }, []);
+
+  const handleDividerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setLeftWidthPercent((prev) => Math.max(30, prev - 5));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setLeftWidthPercent((prev) => Math.min(72, prev + 5));
+    }
+  };
+
+  const handleShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedShareLink(true);
+      showToast('Đã sao chép liên kết tài liệu', 'success');
+      window.setTimeout(() => setCopiedShareLink(false), 2000);
+    } catch {
+      showToast('Không thể sao chép liên kết trên trình duyệt này.', 'error');
+    }
+  };
+
+  const handleJumpToPage = (page: number) => {
+    setTargetPage(page);
+    setMobileView('viewer');
+    if (desktopLayout === 'ai') {
+      setDesktopLayout('split');
+    }
+  };
 
   // 1. Summary generation
   const handleRegenerateSummary = async () => {
@@ -249,12 +359,14 @@ export default function DocumentWorkspacePage({
   // Text selection quick actions
   const handleAskAIFromSelection = (selectedText: string) => {
     setActiveTab('chat');
+    setMobileView('ai');
     handleSendChatMessage(`Giải thích chi tiết đoạn trích sau trong tài liệu: "${selectedText}"`);
   };
 
   const handleCreateFlashcardFromSelection = async (selectedText: string) => {
     if (!document) return;
     setActiveTab('flashcards');
+    setMobileView('ai');
     setAiError(null);
     try {
       const created = await aiApi.createManualFlashcard(
@@ -312,20 +424,118 @@ export default function DocumentWorkspacePage({
             <ArrowLeft size={18} />
           </Link>
 
-          <div className="min-w-0">
-            <h1 className="font-semibold text-sm text-text-primary truncate">
-              {document ? document.title : 'Đang tải tài liệu...'}
-            </h1>
-            <div className="flex items-center gap-2 text-[11px] text-text-muted">
-              <span className="uppercase font-medium">{document?.fileType}</span>
+          <div className="min-w-0 flex items-center gap-2.5">
+            {document && (
+              <span
+                className={`file-badge ${FILE_BADGE_CLASSES[document.fileType] || 'badge-pdf'} uppercase shrink-0`}
+              >
+                {document.fileType}
+              </span>
+            )}
+            <div className="min-w-0">
+              <h1 className="font-semibold text-sm text-text-primary truncate">
+                {document ? document.title : 'Đang tải tài liệu...'}
+              </h1>
               {document && (
-                <span>• {(document.fileSize / (1024 * 1024)).toFixed(2)} MB</span>
+                <div className="text-[11px] text-text-muted">
+                  {(document.fileSize / (1024 * 1024)).toFixed(2)} MB
+                </div>
               )}
             </div>
           </div>
         </div>
 
+        {/* Mobile View Switcher (< 768px) */}
+        <div className="flex md:hidden items-center border border-border-default rounded-lg bg-canvas p-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileView('viewer')}
+            className={`py-1 px-2.5 rounded-md text-xs font-semibold cursor-pointer transition-colors inline-flex items-center gap-1 ${
+              mobileView === 'viewer'
+                ? 'bg-surface text-primary shadow-xs'
+                : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <FileText size={13} />
+            <span>Tài liệu</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileView('ai')}
+            className={`py-1 px-2.5 rounded-md text-xs font-semibold cursor-pointer transition-colors inline-flex items-center gap-1 ${
+              mobileView === 'ai'
+                ? 'bg-surface text-cta shadow-xs'
+                : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            <Sparkles size={13} />
+            <span>Trợ lý AI</span>
+          </button>
+        </div>
+
         <div className="flex items-center gap-2 shrink-0">
+          {/* Desktop Layout Mode Switcher (Split | Focus Viewer | Focus AI) */}
+          <div className="hidden md:flex items-center border border-border-default rounded-lg bg-canvas p-0.5">
+            <button
+              type="button"
+              onClick={() => setDesktopLayout('viewer')}
+              className={`py-1 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                desktopLayout === 'viewer'
+                  ? 'bg-surface text-primary shadow-xs font-semibold'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Chỉ đọc tài liệu toàn màn hình"
+            >
+              <FileText size={13} />
+              <span className="hidden lg:inline">Chỉ đọc</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopLayout('split')}
+              className={`py-1 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                desktopLayout === 'split'
+                  ? 'bg-surface text-primary shadow-xs font-semibold'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Chia đôi màn hình Tài liệu & AI"
+            >
+              <Columns2 size={13} />
+              <span className="hidden lg:inline">Chia đôi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopLayout('ai')}
+              className={`py-1 px-2.5 rounded-md text-xs font-medium cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                desktopLayout === 'ai'
+                  ? 'bg-surface text-cta shadow-xs font-semibold'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Tập trung học AI toàn màn hình (Esc để thoát)"
+            >
+              <Maximize2 size={13} />
+              <span className="hidden lg:inline">Tập trung AI</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleShareLink()}
+            className="btn btn-secondary py-1.5 px-3 text-xs hidden sm:inline-flex items-center gap-1.5 cursor-pointer"
+            title="Sao chép liên kết tài liệu"
+          >
+            {copiedShareLink ? (
+              <>
+                <Check size={14} className="text-emerald-600" />
+                <span>Đã sao chép</span>
+              </>
+            ) : (
+              <>
+                <Share2 size={14} />
+                <span>Chia sẻ</span>
+              </>
+            )}
+          </button>
+
           {document?.fileUrl && (
             <a
               href={document.fileUrl}
@@ -342,11 +552,19 @@ export default function DocumentWorkspacePage({
       </header>
 
       {/* Split-screen Body */}
-      <div className="flex-1 flex overflow-hidden relative">
+      <div
+        style={{ '--left-pane': `${leftWidthPercent}%` } as React.CSSProperties}
+        className="flex-1 flex overflow-hidden relative"
+      >
         {/* LEFT PANE: Document Viewer */}
         <div
-          style={{ width: `${leftWidthPercent}%` }}
-          className="h-full overflow-hidden shrink-0 hidden md:block"
+          className={`h-full w-full overflow-hidden shrink-0 ${
+            desktopLayout === 'viewer'
+              ? 'md:w-full'
+              : desktopLayout === 'ai'
+                ? 'md:hidden'
+                : 'md:w-[var(--left-pane)] md:block'
+          } ${mobileView === 'viewer' ? 'block' : 'hidden'}`}
         >
           {isDocLoading || !document ? (
             <DocumentViewerSkeleton />
@@ -355,6 +573,8 @@ export default function DocumentWorkspacePage({
               document={document}
               extractedText={extractedText}
               targetPage={targetPage}
+              isOcrLoading={isOcrLoading}
+              onRunOcr={() => void handleRunOcr()}
               onAskAIFromSelection={handleAskAIFromSelection}
               onCreateFlashcardFromSelection={handleCreateFlashcardFromSelection}
             />
@@ -362,16 +582,31 @@ export default function DocumentWorkspacePage({
         </div>
 
         {/* Resizer Handle */}
-        <div
-          onMouseDown={handleMouseDown}
-          className="hidden md:flex w-1.5 bg-border-default hover:bg-primary/60 cursor-col-resize items-center justify-center transition-colors shrink-0"
-          title="Kéo để thay đổi tỷ lệ"
-        >
-          <GripVertical size={12} className="text-text-muted" />
-        </div>
+        {desktopLayout === 'split' && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Điều chỉnh tỷ lệ chia màn hình"
+            aria-valuemin={30}
+            aria-valuemax={72}
+            aria-valuenow={Math.round(leftWidthPercent)}
+            tabIndex={0}
+            onPointerDown={handlePointerDown}
+            onKeyDown={handleDividerKeyDown}
+            onDoubleClick={() => setLeftWidthPercent(50)}
+            className="hidden md:flex w-1.5 bg-border-default hover:bg-primary/60 cursor-col-resize items-center justify-center transition-colors shrink-0 focus:outline-none focus:bg-primary"
+            title="Kéo để chỉnh tỷ lệ (nhấp đúp để chia đều 50/50)"
+          >
+            <GripVertical size={12} className="text-text-muted" />
+          </div>
+        )}
 
         {/* RIGHT PANE: AI Workspace Tabs */}
-        <div className="flex-1 h-full flex flex-col bg-surface overflow-hidden min-w-0">
+        <div
+          className={`flex-1 h-full flex-col bg-surface overflow-hidden min-w-0 ${
+            desktopLayout === 'viewer' ? 'md:hidden' : 'md:flex'
+          } ${mobileView === 'ai' ? 'flex' : 'hidden'}`}
+        >
           {/* Tab Switcher */}
           <div className="px-3 pt-2 border-b border-border-default flex items-center gap-1 overflow-x-auto shrink-0">
             <button
@@ -399,7 +634,7 @@ export default function DocumentWorkspacePage({
               <MessageSquare size={14} />
               <span>Hỏi đáp RAG</span>
               {messages.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-canvas text-text-muted">
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-canvas text-text-muted">
                   {messages.length}
                 </span>
               )}
@@ -417,7 +652,7 @@ export default function DocumentWorkspacePage({
               <HelpCircle size={14} />
               <span>Trắc nghiệm</span>
               {quizQuestions.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-canvas text-text-muted">
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-canvas text-text-muted">
                   {quizQuestions.length}
                 </span>
               )}
@@ -435,7 +670,7 @@ export default function DocumentWorkspacePage({
               <Layers size={14} />
               <span>Flashcard</span>
               {flashcards.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-canvas text-text-muted">
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-canvas text-text-muted">
                   {flashcards.length}
                 </span>
               )}
@@ -466,7 +701,7 @@ export default function DocumentWorkspacePage({
                 summary={summary}
                 isLoading={isSummaryLoading}
                 onRegenerate={handleRegenerateSummary}
-                onJumpToPage={(page) => setTargetPage(page)}
+                onJumpToPage={handleJumpToPage}
               />
             )}
 
@@ -475,7 +710,7 @@ export default function DocumentWorkspacePage({
                 messages={messages}
                 isLoading={isChatLoading}
                 onSendMessage={handleSendChatMessage}
-                onJumpToPage={(page) => setTargetPage(page)}
+                onJumpToPage={handleJumpToPage}
               />
             )}
 
@@ -484,7 +719,7 @@ export default function DocumentWorkspacePage({
                 questions={quizQuestions}
                 isLoading={isQuizLoading}
                 onGenerateQuiz={handleGenerateQuiz}
-                onJumpToPage={(page) => setTargetPage(page)}
+                onJumpToPage={handleJumpToPage}
               />
             )}
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Bot,
@@ -45,6 +45,21 @@ export default function ChatPage() {
       .then(setMessages)
       .catch(() => setMessages([]));
   }, [selectedDocId, selectedSubjectId]);
+
+  const filteredDocuments = useMemo(() => {
+    if (selectedSubjectId === 'all') return documents;
+    return documents.filter((d) => String(d.subjectId) === String(selectedSubjectId));
+  }, [documents, selectedSubjectId]);
+
+  const handleSubjectChange = (nextSubjectId: string) => {
+    setSelectedSubjectId(nextSubjectId);
+    if (selectedDocId !== 'all' && nextSubjectId !== 'all') {
+      const currentDoc = documents.find((d) => String(d.id) === String(selectedDocId));
+      if (!currentDoc || String(currentDoc.subjectId) !== String(nextSubjectId)) {
+        setSelectedDocId('all');
+      }
+    }
+  };
 
   const hasContext = documents.length > 0;
 
@@ -106,6 +121,7 @@ export default function ChatPage() {
       {/* Main Workspace */}
       <div className="dms-workspace">
         <Header
+          pageTitle="Hỏi đáp"
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
         />
@@ -128,7 +144,7 @@ export default function ChatPage() {
               <div className="flex items-center gap-2 flex-wrap">
                 <select
                   value={selectedSubjectId}
-                  onChange={(e) => setSelectedSubjectId(e.target.value)}
+                  onChange={(e) => handleSubjectChange(e.target.value)}
                   className="form-input text-xs py-1.5 px-3 bg-canvas border-border-default cursor-pointer font-medium"
                 >
                   <option value="all">Tất cả môn học ({subjects.length})</option>
@@ -142,11 +158,15 @@ export default function ChatPage() {
                 <select
                   value={selectedDocId}
                   onChange={(e) => setSelectedDocId(e.target.value)}
-                  disabled={documents.length === 0}
+                  disabled={filteredDocuments.length === 0}
                   className="form-input text-xs py-1.5 px-3 bg-canvas border-border-default cursor-pointer font-medium disabled:opacity-50"
                 >
-                  <option value="all">Tất cả tài liệu ({documents.length})</option>
-                  {documents.map((d) => (
+                  <option value="all">
+                    {filteredDocuments.length === 0
+                      ? 'Chưa có tài liệu trong môn này'
+                      : `Tất cả tài liệu (${filteredDocuments.length})`}
+                  </option>
+                  {filteredDocuments.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.title}
                     </option>

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  FileText,
   Clock,
   CheckCircle2,
   AlertCircle,
@@ -8,7 +7,9 @@ import {
   UploadCloud,
   Sparkles,
   HelpCircle,
-  FolderOpen
+  FolderOpen,
+  BookOpen,
+  Trash2,
 } from 'lucide-react';
 import type { Document, Subject, DocumentFileType } from '@/types';
 import { DocumentCard } from './DocumentCard';
@@ -18,11 +19,14 @@ interface DocumentListProps {
   documents: Document[];
   subjects: Subject[];
   viewMode: 'grid' | 'list';
+  selectedDocumentId?: string | null;
   onOpenUpload: () => void;
   onOpenCreateSubject: () => void;
   onSelectDocument?: (doc: Document) => void;
+  onOpenWorkspace?: (doc: Document) => void;
   onStartQuiz?: (doc: Document) => void;
   onOpenSummary?: (doc: Document) => void;
+  onDeleteDocument?: (doc: Document) => void;
   hasSubjects: boolean;
 }
 
@@ -47,11 +51,14 @@ export const DocumentList: React.FC<DocumentListProps> = ({
   documents,
   subjects,
   viewMode,
+  selectedDocumentId,
   onOpenUpload,
   onOpenCreateSubject,
   onSelectDocument,
+  onOpenWorkspace,
   onStartQuiz,
   onOpenSummary,
+  onDeleteDocument,
   hasSubjects,
 }) => {
   const getSubjectName = (subjectId: string) => {
@@ -95,9 +102,12 @@ export const DocumentList: React.FC<DocumentListProps> = ({
             key={doc.id}
             document={doc}
             subjectName={getSubjectName(doc.subjectId)}
+            isSelected={selectedDocumentId === doc.id}
             onOpenDetails={onSelectDocument}
+            onOpenWorkspace={onOpenWorkspace}
             onStartQuiz={onStartQuiz}
             onOpenSummary={onOpenSummary}
+            onDeleteDocument={onDeleteDocument}
           />
         ))}
       </div>
@@ -122,12 +132,13 @@ export const DocumentList: React.FC<DocumentListProps> = ({
           {documents.map((doc) => {
             const subjectName = getSubjectName(doc.subjectId) || 'Chung';
             const badgeClass = fileBadgeClasses[doc.fileType] || 'badge-pdf';
+            const isSelected = selectedDocumentId === doc.id;
 
             return (
               <tr
                 key={doc.id}
                 onClick={() => onSelectDocument?.(doc)}
-                className="group"
+                className={`group cursor-pointer ${isSelected ? 'bg-primary-subtle/50' : ''}`}
               >
                 {/* Format Badge */}
                 <td className="text-center">
@@ -181,12 +192,22 @@ export const DocumentList: React.FC<DocumentListProps> = ({
                 {/* Actions */}
                 <td className="text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-end gap-1">
+                    {onOpenWorkspace && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenWorkspace(doc)}
+                        className="btn-icon p-1.5 text-text-secondary hover:text-primary hover:bg-primary-subtle"
+                        title="Mở không gian học tập"
+                      >
+                        <BookOpen size={14} />
+                      </button>
+                    )}
                     {doc.aiStatus === 'ready' && (
                       <>
                         <button
                           type="button"
                           onClick={() => onOpenSummary?.(doc)}
-                          className="btn-icon p-1 text-primary hover:bg-primary-subtle"
+                          className="btn-icon p-1.5 text-primary hover:bg-primary-subtle"
                           title="Xem tóm tắt AI"
                         >
                           <Sparkles size={14} />
@@ -194,12 +215,22 @@ export const DocumentList: React.FC<DocumentListProps> = ({
                         <button
                           type="button"
                           onClick={() => onStartQuiz?.(doc)}
-                          className="btn-icon p-1 text-cta hover:bg-cta-subtle"
+                          className="btn-icon p-1.5 text-cta hover:bg-cta-subtle"
                           title="Làm trắc nghiệm"
                         >
                           <HelpCircle size={14} />
                         </button>
                       </>
+                    )}
+                    {onDeleteDocument && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteDocument(doc)}
+                        className="btn-icon p-1.5 text-text-muted hover:text-status-danger hover:bg-status-danger-bg"
+                        title="Xóa tài liệu"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     )}
                   </div>
                 </td>

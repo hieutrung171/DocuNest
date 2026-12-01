@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, Plus, FolderPlus, AlertCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { X, Plus, FolderPlus, AlertCircle, Save } from 'lucide-react';
 import type { Subject } from '@/types';
 import { subjectsApi } from '@/lib/api';
 
@@ -9,6 +9,8 @@ interface CreateSubjectModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreateSubject: (newSubject: Subject) => void;
+  editingSubject?: Subject | null;
+  onUpdateSubject?: (updatedSubject: Subject) => void;
 }
 
 const colorPresets = [
@@ -26,6 +28,8 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
   isOpen,
   onClose,
   onCreateSubject,
+  editingSubject = null,
+  onUpdateSubject,
 }) => {
   const [title, setTitle] = useState('');
   const [code, setCode] = useState('');
@@ -35,6 +39,45 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
   const [colorHex, setColorHex] = useState(colorPresets[0]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const isEditing = Boolean(editingSubject);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingSubject) {
+      setTitle(editingSubject.title);
+      setCode(editingSubject.code || '');
+      setSemester(editingSubject.semester || 'Học kỳ 1 - 2026');
+      setCreditHours(editingSubject.creditHours ?? 3);
+      setDescription(editingSubject.description || '');
+      setColorHex(editingSubject.colorHex || colorPresets[0]);
+    } else {
+      setTitle('');
+      setCode('');
+      setSemester('Học kỳ 1 - 2026');
+      setCreditHours(3);
+      setDescription('');
+      setColorHex(colorPresets[0]);
+    }
+    setErrorMsg(null);
+  }, [isOpen, editingSubject]);
+
+  const handleResetAndClose = useCallback(() => {
+    if (isSubmitting) return;
+    setErrorMsg(null);
+    onClose();
+  }, [isSubmitting, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleResetAndClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, handleResetAndClose]);
 
   if (!isOpen) return null;
 
@@ -50,39 +93,48 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
 
     try {
       setIsSubmitting(true);
-      const created = await subjectsApi.create({
-        title: trimmedTitle,
-        code: code.trim() || null,
-        description: description.trim() || null,
-        semester: semester.trim() || null,
-        credit_hours: creditHours,
-        color_hex: colorHex,
-      });
-
-      onCreateSubject(created);
-      handleResetAndClose();
+      if (editingSubject) {
+        const updated = await subjectsApi.update(editingSubject.id, {
+          title: trimmedTitle,
+          code: code.trim() || null,
+          description: description.trim() || null,
+          semester: semester.trim() || null,
+          credit_hours: creditHours,
+          color_hex: colorHex,
+        });
+        onUpdateSubject?.(updated);
+      } else {
+        const created = await subjectsApi.create({
+          title: trimmedTitle,
+          code: code.trim() || null,
+          description: description.trim() || null,
+          semester: semester.trim() || null,
+          credit_hours: creditHours,
+          color_hex: colorHex,
+        });
+        onCreateSubject(created);
+      }
+      setErrorMsg(null);
+      onClose();
     } catch (err: unknown) {
       if (err instanceof Error) {
         setErrorMsg(err.message);
       } else {
-        setErrorMsg('Không thể tạo môn học. Vui lòng kiểm tra lại kết nối.');
+        setErrorMsg('Không thể lưu môn học. Vui lòng kiểm tra lại kết nối.');
       }
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleResetAndClose = () => {
-    setTitle('');
-    setCode('');
-    setDescription('');
-    setColorHex(colorPresets[0]);
-    setErrorMsg(null);
-    onClose();
-  };
-
   return (
-    <div className="dms-modal-backdrop" onClick={handleResetAndClose}>
+    <div
+      className="dms-modal-backdrop"
+      onClick={handleResetAndClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="subject-modal-title"
+    >
       <div className="dms-modal max-w-md" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="dms-modal-header">
@@ -91,14 +143,22 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
               <FolderPlus size={18} />
             </div>
             <div>
-              <h3 className="font-bold text-base text-text-primary">Tạo môn học mới</h3>
-              <p className="text-xs text-text-muted">Tổ chức tài liệu bài giảng và ôn tập theo học phần</p>
+              <h3 id="subject-modal-title" className="font-bold text-base text-text-primary">
+                {isEditing ? 'Chỉnh sửa môn học' : 'Tạo môn học mới'}
+              </h3>
+              <p className="text-xs text-text-muted">
+                {isEditing
+                  ? 'Cập nhật thông tin và màu sắc nhận diện học phần'
+                  : 'Tổ chức tài liệu bài giảng và ôn tập theo học phần'}
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={handleResetAndClose}
+            disabled={isSubmitting}
             className="btn-icon p-1 text-text-muted hover:text-text-primary cursor-pointer"
+            aria-label="Đóng hộp thoại"
           >
             <X size={18} />
           </button>
@@ -149,7 +209,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
                   min={1}
                   max={10}
                   value={creditHours}
-                  onChange={(e) => setCreditHours(Number(e.target.value))}
+                  onChange={(e) => setCreditHours(Number(e.target.value) || 3)}
                   className="form-input text-xs"
                 />
               </div>
@@ -180,6 +240,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
                       colorHex === c ? 'ring-2 ring-offset-2 ring-primary scale-110' : 'hover:scale-105'
                     }`}
                     style={{ backgroundColor: c }}
+                    aria-label={`Chọn màu ${c}`}
                   />
                 ))}
               </div>
@@ -215,10 +276,20 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
             >
               {isSubmitting ? (
                 <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : isEditing ? (
+                <Save size={15} />
               ) : (
                 <Plus size={15} />
               )}
-              <span>{isSubmitting ? 'Đang tạo...' : 'Tạo môn học'}</span>
+              <span>
+                {isSubmitting
+                  ? isEditing
+                    ? 'Đang lưu...'
+                    : 'Đang tạo...'
+                  : isEditing
+                    ? 'Lưu thay đổi'
+                    : 'Tạo môn học'}
+              </span>
             </button>
           </div>
         </form>

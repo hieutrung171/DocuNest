@@ -1,4 +1,11 @@
+import io
 from pathlib import Path
+
+
+MAX_OCR_PAGES = 60
+OCR_CHUNK_PAGES = 10
+SINGLE_REQUEST_MAX_PAGES = 12
+SINGLE_REQUEST_MAX_BYTES = 15 * 1024 * 1024
 
 
 def extract_text_from_file(
@@ -65,3 +72,63 @@ def extract_text_from_file(
 
     word_count = len(full_text.split())
     return full_text, page_count, word_count
+
+
+def is_likely_scanned_pdf(page_count: int | None, word_count: int | None) -> bool:
+    """Nhận diện nhanh PDF dạng ảnh scan hoặc quá ít lớp chữ (< 25 từ/trang)."""
+    if not word_count:
+        return True
+    if page_count and page_count > 0:
+        return (word_count / page_count) < 25
+    return word_count < 30
+
+
+def ocr_pdf_file_with_gemini(file_path: Path) -> tuple[str, int | None, int]:
+    """
+    Dùng Gemini Multimodal OCR toàn bộ tệp PDF scan/ảnh (tự cắt từng cụm 10 trang nếu file dài).
+    Trả về tuple: (full_text, page_count, word_count).
+    """
+    from pypdf import PdfReader, PdfWriter
+
+    from app.services.ai_service import ocr_pdf_bytes_with_gemini
+
+    reader = PdfReader(str(file_path))
+    total_pages = len(reader.pages)
+    file_size = file_path.stat().st_size
+
+    if total_pages <= SINGLE_REQUEST_MAX_PAGES and file_size <= SINGLE_REQUEST_MAX_BYTES:
+        text = ocr_pdf_bytes_with_gemini(
+            file_path.read_bytes(),
+            page_start=1,
+            page_end=total_pages,
+        )
+        word_count = len(text.split())
+        return text, total_pages, word_count
+
+    pages_to_process = min(total_pages, MAX_OCR_PAGES)
+    parts: list[str] = []
+
+    for start_idx in range(0, pages_to_process, OCR_CHUNK_PAGES):
+        end_idx = min(start_idx + OCR_CHUNK_PAGES, pages_to_process)
+        writer = PdfWriter()
+        for page_idx in range(start_idx, end_idx):
+            writer.add_page(reader.pages[page_idx])
+
+        buffer = io.BytesIO()
+        writer.write(buffer)
+        chunk_text = ocr_pdf_bytes_with_gemini(
+            buffer.getvalue(),
+            page_start=start_idx + 1,
+            page_end=end_idx,
+        )
+        if chunk_text:
+            parts.append(chunk_text)
+
+    if total_pages > MAX_OCR_PAGES:
+        parts.append(
+            f"\n*(Lưu ý: Tệp có {total_pages} trang, hệ thống đã quét OCR {MAX_OCR_PAGES} trang đầu.)*"
+        )
+
+    full_text = "\n\n".join(parts).strip()
+    word_count = len(full_text.split())
+    return full_text, total_pages, word_count

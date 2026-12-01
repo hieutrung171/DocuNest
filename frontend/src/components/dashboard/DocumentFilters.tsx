@@ -1,5 +1,5 @@
 import React from 'react';
-import { Grid, List } from 'lucide-react';
+import { Grid, List, RotateCcw } from 'lucide-react';
 import type { Subject } from '@/types';
 
 interface DocumentFiltersProps {
@@ -24,11 +24,15 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
   totalCount,
 }) => {
   const fileTypeOptions = [
-    { id: 'all', label: 'Tất cả định dạng' },
+    { id: 'all', label: 'Tất cả' },
     { id: 'pdf', label: 'PDF' },
     { id: 'docx', label: 'DOCX' },
     { id: 'pptx', label: 'PPTX' },
+    { id: 'txt', label: 'TXT' },
+    { id: 'md', label: 'MD' },
   ];
+
+  const isFiltered = selectedSubjectId !== 'all' || selectedFileType !== 'all';
 
   return (
     <div className="bg-surface border border-border-default rounded-xl p-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
@@ -41,25 +45,40 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
               key={opt.id}
               type="button"
               onClick={() => onFileTypeChange(opt.id)}
-              className={`text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-all duration-fast ${
+              className={`text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-all duration-fast shrink-0 ${
                 isSelected
                   ? 'bg-primary text-white shadow-xs font-semibold'
-                  : 'bg-canvas text-text-secondary hover:bg-border-subtle hover:text-text-primary'
+                  : 'bg-canvas text-text-secondary hover:bg-surface-hover hover:text-text-primary'
               }`}
             >
               {opt.label}
             </button>
           );
         })}
+
+        {isFiltered && (
+          <button
+            type="button"
+            onClick={() => {
+              onSubjectChange('all');
+              onFileTypeChange('all');
+            }}
+            className="text-xs px-2.5 py-1.5 rounded-lg text-text-muted hover:text-primary hover:bg-primary-subtle inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+            title="Đặt lại bộ lọc"
+          >
+            <RotateCcw size={12} />
+            <span>Đặt lại</span>
+          </button>
+        )}
       </div>
 
       {/* Right: Subject Dropdown & View Mode Toggle */}
       <div className="flex items-center gap-2.5">
-        {/* Subject Select */}
         <select
           value={selectedSubjectId}
           onChange={(e) => onSubjectChange(e.target.value)}
           className="form-input text-xs py-1.5 px-3 bg-canvas border-border-default cursor-pointer font-medium"
+          aria-label="Lọc theo môn học"
         >
           <option value="all">Tất cả môn học ({subjects.length})</option>
           {subjects.map((sub) => (
@@ -69,7 +88,6 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
           ))}
         </select>
 
-        {/* Counter */}
         <span className="text-xs text-text-muted hidden sm:inline">
           <strong className="text-text-primary font-semibold">{totalCount}</strong> tài liệu
         </span>
@@ -85,6 +103,7 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
                 : 'text-text-muted hover:text-text-primary'
             }`}
             title="Chế độ Lưới"
+            aria-label="Chế độ Lưới"
           >
             <Grid size={15} />
           </button>
@@ -97,6 +116,7 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
                 : 'text-text-muted hover:text-text-primary'
             }`}
             title="Chế độ Danh sách"
+            aria-label="Chế độ Danh sách"
           >
             <List size={15} />
           </button>

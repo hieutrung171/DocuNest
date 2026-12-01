@@ -3,8 +3,9 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { GraduationCap, Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { DocuNestLogo } from '@/components/common/DocuNestLogo';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -68,13 +69,8 @@ export default function RegisterPage() {
     <div className="min-h-screen w-full bg-white flex flex-col justify-between py-12 px-6">
       {/* Top bar placeholder for balance */}
       <div className="w-full max-w-[360px] mx-auto">
-        <Link href="/" className="inline-flex items-center gap-2 mb-2 group">
-          <div className="w-7 h-7 rounded-md bg-[#0D9488] flex items-center justify-center text-white text-sm font-semibold shadow-xs">
-            <GraduationCap size={16} strokeWidth={2.2} />
-          </div>
-          <span className="font-semibold text-base tracking-tight text-neutral-900">
-            DocuNest
-          </span>
+        <Link href="/" className="inline-flex items-center mb-2 group">
+          <DocuNestLogo variant="full" size="sm" wordmarkClassName="text-neutral-900" />
         </Link>
       </div>
 

@@ -2,13 +2,16 @@
 
 import React, { useState, useRef } from 'react';
 import { FloatingSelectionMenu } from './FloatingSelectionMenu';
-import { FileText, Download, Eye, AlignLeft } from 'lucide-react';
+import { RichText } from '@/components/common/RichText';
+import { FileText, Download, Eye, AlignLeft, ScanText, Clock, Sparkles } from 'lucide-react';
 import type { Document } from '@/types';
 
 interface DocumentViewerProps {
   document: Document;
   extractedText?: string | null;
   targetPage?: number;
+  isOcrLoading?: boolean;
+  onRunOcr?: () => void;
   onAskAIFromSelection: (text: string) => void;
   onCreateFlashcardFromSelection: (text: string) => void;
 }
@@ -16,6 +19,8 @@ interface DocumentViewerProps {
 export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   document,
   extractedText,
+  isOcrLoading = false,
+  onRunOcr,
   onAskAIFromSelection,
   onCreateFlashcardFromSelection,
 }) => {
@@ -24,6 +29,14 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   const [selectionPosition, setSelectionPosition] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const contentAreaRef = useRef<HTMLDivElement>(null);
+
+  const isExtracting = isOcrLoading || document.aiStatus === 'extracting';
+  const pageCount = document.metadata?.pageCount ?? 0;
+  const wordCount = document.metadata?.wordCount ?? 0;
+  const isLikelyScanned =
+    isPdf &&
+    (!extractedText ||
+      (pageCount > 0 ? wordCount / pageCount < 25 : wordCount < 30));
 
   const handleMouseUp = () => {
     const selection = window.getSelection();
@@ -45,11 +58,6 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     }
   };
 
-  const paragraphs = (extractedText || '')
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
   return (
     <div className="relative w-full h-full flex flex-col bg-canvas overflow-hidden">
       {/* Compact Viewer Toolbar */}
@@ -70,6 +78,32 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {isPdf && onRunOcr && (
+            <button
+              type="button"
+              disabled={isExtracting}
+              onClick={() => {
+                setViewMode('text');
+                onRunOcr();
+              }}
+              className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                isLikelyScanned
+                  ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
+                  : 'border-border-default bg-surface hover:bg-canvas text-text-secondary hover:text-primary'
+              }`}
+              title="Dùng Gemini AI đọc chữ và công thức từ PDF scan / ảnh"
+            >
+              {isExtracting ? (
+                <Clock size={12} className="animate-spin" />
+              ) : (
+                <ScanText size={12} />
+              )}
+              <span className="hidden sm:inline">
+                {isExtracting ? 'Đang quét OCR...' : 'Quét OCR AI'}
+              </span>
+            </button>
+          )}
+
           {isPdf && (
             <div className="inline-flex rounded-md border border-border-default bg-canvas p-0.5">
               <button
@@ -77,7 +111,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                 onClick={() => setViewMode('file')}
                 className={`px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
                   viewMode === 'file'
-                    ? 'bg-surface text-text-primary shadow-2xs'
+                    ? 'bg-surface text-text-primary shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
               >
@@ -89,7 +123,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                 onClick={() => setViewMode('text')}
                 className={`px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
                   viewMode === 'text'
-                    ? 'bg-surface text-text-primary shadow-2xs'
+                    ? 'bg-surface text-text-primary shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
               >
@@ -108,7 +142,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               className="px-2.5 py-1 rounded-md border border-border-default bg-surface hover:bg-canvas text-[11px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors"
             >
               <Download size={12} />
-              <span>Tải gốc</span>
+              <span className="hidden sm:inline">Tải gốc</span>
             </a>
           )}
         </div>
@@ -129,8 +163,8 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
           onMouseUp={handleMouseUp}
           className="flex-1 h-full overflow-y-auto p-4 md:p-8 flex flex-col items-center select-text"
         >
-          <div className="w-full max-w-[760px] bg-surface rounded-xl border border-border-default p-6 md:p-10 mb-8 text-text-primary leading-relaxed">
-            <div className="pb-4 border-b border-border-subtle mb-6">
+          <div className="w-full max-w-[760px] bg-surface rounded-xl border border-border-default p-6 md:p-10 mb-8 text-text-primary leading-relaxed space-y-5">
+            <div className="pb-4 border-b border-border-subtle">
               <h2 className="text-lg font-semibold text-text-primary tracking-tight">
                 {document.title}
               </h2>
@@ -139,19 +173,52 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               </p>
             </div>
 
-            {paragraphs.length > 0 ? (
-              <article className="space-y-4 text-sm text-text-secondary leading-relaxed whitespace-pre-wrap">
-                {paragraphs.map((para, idx) => (
-                  <p key={idx}>{para}</p>
-                ))}
+            {/* Banner gợi ý OCR cho PDF scan / ít chữ */}
+            {isPdf && (isLikelyScanned || isExtracting) && onRunOcr && (
+              <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Sparkles size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                  <div className="text-xs">
+                    <div className="font-semibold text-amber-900 dark:text-amber-200">
+                      {isExtracting
+                        ? 'AI đang quét OCR toàn bộ trang PDF scan...'
+                        : 'Phát hiện tệp PDF có ít lớp chữ (dạng ảnh scan hoặc chứa nhiều ảnh công thức)'}
+                    </div>
+                    <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 mt-0.5">
+                      {isExtracting
+                        ? 'Hệ thống đang chuyển đổi nội dung và công thức sang văn bản. Trang sẽ tự cập nhật khi xong.'
+                        : 'Bấm Quét OCR để Gemini AI đọc toàn bộ chữ và công thức LaTeX, giúp Tóm tắt / Quiz / Hỏi đáp chính xác.'}
+                    </p>
+                  </div>
+                </div>
+                {!isExtracting && (
+                  <button
+                    type="button"
+                    onClick={onRunOcr}
+                    className="btn btn-cta py-1.5 px-3 text-xs shrink-0 cursor-pointer"
+                  >
+                    <ScanText size={14} />
+                    <span>Quét OCR bằng AI</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {extractedText && extractedText.trim().length > 0 ? (
+              <article className="text-sm text-text-secondary leading-relaxed">
+                <RichText content={extractedText} />
               </article>
             ) : (
-              <div className="py-12 text-center space-y-2">
+              <div className="py-10 text-center space-y-2">
                 <p className="text-sm font-medium text-text-primary">
-                  Chưa có văn bản trích xuất cho tài liệu này
+                  {isExtracting
+                    ? 'Đang trích xuất nội dung từ ảnh scan...'
+                    : 'Chưa có văn bản trích xuất cho tài liệu này'}
                 </p>
                 <p className="text-xs text-text-muted max-w-md mx-auto">
-                  Tệp PDF dạng ảnh scan hoặc tệp không chứa lớp chữ không thể trích xuất văn bản tự động. Bạn vẫn có thể xem trực tiếp file gốc hoặc tải xuống.
+                  {isPdf
+                    ? 'Tệp PDF dạng ảnh scan không có lớp chữ sẵn. Hãy bấm nút "Quét OCR bằng AI" ở trên để đọc nội dung.'
+                    : 'Không thể trích xuất văn bản tự động từ tệp này. Bạn vẫn có thể tải tệp gốc về máy.'}
                 </p>
               </div>
             )}

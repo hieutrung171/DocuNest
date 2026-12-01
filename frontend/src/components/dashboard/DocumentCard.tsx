@@ -4,21 +4,22 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
-  MoreVertical,
-  ExternalLink,
   Sparkles,
-  Layers,
   HelpCircle,
-  LucideIcon
+  BookOpen,
+  Trash2,
 } from 'lucide-react';
 import type { Document, DocumentFileType, DocumentAIStatus } from '@/types';
 
 interface DocumentCardProps {
   document: Document;
   subjectName?: string;
+  isSelected?: boolean;
   onOpenDetails?: (doc: Document) => void;
+  onOpenWorkspace?: (doc: Document) => void;
   onStartQuiz?: (doc: Document) => void;
   onOpenSummary?: (doc: Document) => void;
+  onDeleteDocument?: (doc: Document) => void;
 }
 
 const fileTypeConfig: Record<
@@ -45,9 +46,12 @@ function formatBytes(bytes: number, decimals = 1): string {
 export const DocumentCard: React.FC<DocumentCardProps> = ({
   document,
   subjectName,
+  isSelected = false,
   onOpenDetails,
+  onOpenWorkspace,
   onStartQuiz,
   onOpenSummary,
+  onDeleteDocument,
 }) => {
   const fileConfig = fileTypeConfig[document.fileType] || fileTypeConfig.pdf;
 
@@ -73,7 +77,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         return (
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-text-muted bg-canvas border border-border-default px-2 py-0.5 rounded-full">
             <Clock size={12} />
-            <span>Chờ phân tích</span>
+            <span>Đã lưu tệp</span>
           </span>
         );
       case 'error':
@@ -89,7 +93,12 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
   return (
     <div
       onClick={() => onOpenDetails?.(document)}
-      className="dms-file-card group relative bg-surface border border-border-default rounded-xl p-4 flex flex-col justify-between hover:border-primary-400 transition-all duration-fast shadow-xs hover:shadow-md cursor-pointer"
+      onDoubleClick={() => onOpenWorkspace?.(document)}
+      className={`dms-file-card group relative bg-surface rounded-xl p-4 flex flex-col justify-between transition-all duration-fast shadow-xs hover:shadow-md cursor-pointer border ${
+        isSelected
+          ? 'border-primary ring-2 ring-primary/20'
+          : 'border-border-default hover:border-primary-400'
+      }`}
     >
       {/* Top Preview Block */}
       <div>
@@ -98,6 +107,20 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
           <span className={`absolute top-2.5 right-2.5 file-badge ${fileConfig.badgeClass}`}>
             {fileConfig.label}
           </span>
+          {onOpenWorkspace && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenWorkspace(document);
+              }}
+              className="absolute bottom-2 left-2.5 px-2.5 py-1 rounded-lg bg-surface/95 border border-border-default text-[11px] font-semibold text-primary hover:bg-primary hover:text-white hover:border-primary shadow-xs inline-flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+              title="Mở không gian đọc & học AI"
+            >
+              <BookOpen size={12} />
+              <span>Mở học</span>
+            </button>
+          )}
         </div>
 
         {/* Subject Tag */}
@@ -116,7 +139,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         </h4>
 
         {/* File Size & Meta */}
-        <div className="text-xs text-text-muted flex items-center gap-2 mb-3">
+        <div className="text-xs text-text-muted flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-3">
           <span className="font-mono">{formatBytes(document.fileSize)}</span>
           {document.metadata?.pageCount && (
             <>
@@ -124,40 +147,50 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
               <span>{document.metadata.pageCount} trang</span>
             </>
           )}
+          <span>•</span>
+          <span>{new Date(document.createdAt).toLocaleDateString('vi-VN')}</span>
         </div>
       </div>
 
       {/* Bottom Status & Actions */}
-      <div className="pt-2 border-t border-border-subtle flex items-center justify-between">
+      <div className="pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2">
         {renderAIStatusBadge(document.aiStatus, document.processingProgress)}
 
-        {document.aiStatus === 'ready' && (
-          <div
-            className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {onOpenSummary && (
-              <button
-                type="button"
-                onClick={() => onOpenSummary(document)}
-                title="Xem tóm tắt AI"
-                className="btn-icon p-1 text-primary hover:bg-primary-subtle rounded-md"
-              >
-                <Sparkles size={14} />
-              </button>
-            )}
-            {onStartQuiz && (
-              <button
-                type="button"
-                onClick={() => onStartQuiz(document)}
-                title="Làm bài trắc nghiệm"
-                className="btn-icon p-1 text-cta hover:bg-cta-subtle rounded-md"
-              >
-                <HelpCircle size={14} />
-              </button>
-            )}
-          </div>
-        )}
+        <div
+          className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {document.aiStatus === 'ready' && onOpenSummary && (
+            <button
+              type="button"
+              onClick={() => onOpenSummary(document)}
+              title="Xem tóm tắt AI"
+              className="btn-icon p-1.5 text-primary hover:bg-primary-subtle rounded-md cursor-pointer"
+            >
+              <Sparkles size={14} />
+            </button>
+          )}
+          {document.aiStatus === 'ready' && onStartQuiz && (
+            <button
+              type="button"
+              onClick={() => onStartQuiz(document)}
+              title="Làm bài trắc nghiệm"
+              className="btn-icon p-1.5 text-cta hover:bg-cta-subtle rounded-md cursor-pointer"
+            >
+              <HelpCircle size={14} />
+            </button>
+          )}
+          {onDeleteDocument && (
+            <button
+              type="button"
+              onClick={() => onDeleteDocument(document)}
+              title="Xóa tài liệu"
+              className="btn-icon p-1.5 text-text-muted hover:text-status-danger hover:bg-status-danger-bg rounded-md cursor-pointer"
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

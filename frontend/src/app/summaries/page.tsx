@@ -53,6 +53,7 @@ export default function SummariesPage() {
       {/* Main Workspace */}
       <div className="dms-workspace">
         <Header
+          pageTitle="Tóm tắt"
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
         />

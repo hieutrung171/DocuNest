@@ -1,8 +1,42 @@
+import hashlib
+import math
+import re
 from typing import Any
 
 from app.core.config import settings
 
-_COLLECTION_NAME = "docunest_chunks"
+_COLLECTION_NAME = "docunest_chunks_v2"
+_EMBED_DIM = 384
+
+
+def _embed_text(text: str, dim: int = _EMBED_DIM) -> list[float]:
+    """Tạo vector embedding cục bộ L2-normalized cho tiếng Việt/Anh không cần tải model ngoài mạng."""
+    vec = [0.0] * dim
+    normalized = " ".join(text.lower().split())
+    if not normalized:
+        vec[0] = 1.0
+        return vec
+
+    tokens = re.findall(r"\w+", normalized)
+    features: list[tuple[str, float]] = [(tok, 2.0) for tok in tokens]
+    for i in range(max(0, len(normalized) - 2)):
+        features.append((normalized[i : i + 3], 1.0))
+
+    for feat, weight in features:
+        digest = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
+        idx = int.from_bytes(digest[:4], "little") % dim
+        sign = 1.0 if (digest[4] & 1) == 0 else -1.0
+        vec[idx] += sign * weight
+
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm == 0.0:
+        vec[0] = 1.0
+        return vec
+    return [v / norm for v in vec]
+
+
+def _embed_texts(texts: list[str]) -> list[list[float]]:
+    return [_embed_text(text) for text in texts]
 
 
 def chunk_text(text: str, chunk_size: int = 900, overlap: int = 150) -> list[str]:
@@ -59,7 +93,6 @@ def index_document_chunks(
 
     try:
         collection = _get_collection()
-        # Xóa chunk cũ nếu tái lập chỉ mục
         collection.delete(where={"document_id": document_id})
         ids = [f"{document_id}_chunk_{i}" for i in range(len(chunks))]
         metadatas = [
@@ -72,7 +105,12 @@ def index_document_chunks(
             }
             for i in range(len(chunks))
         ]
-        collection.add(ids=ids, documents=chunks, metadatas=metadatas)
+        collection.add(
+            ids=ids,
+            documents=chunks,
+            embeddings=_embed_texts(chunks),
+            metadatas=metadatas,
+        )
         return len(chunks)
     except Exception:
         return 0
@@ -108,7 +146,7 @@ def query_relevant_chunks(
     try:
         collection = _get_collection()
         results = collection.query(
-            query_texts=[query],
+            query_embeddings=_embed_texts([query]),
             n_results=top_k,
             where=where_filter,
         )

@@ -2,15 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Send,
   Bot,
-  User,
   Sparkles,
   Bookmark,
   ExternalLink,
-  CornerDownLeft,
-  ArrowRight
+  ArrowRight,
 } from 'lucide-react';
-import type { ChatMessage, Citation } from '@/types';
-import { ChatSkeleton } from './WorkspaceSkeletons';
+import type { ChatMessage } from '@/types';
+import { RichText } from '@/components/common/RichText';
 
 interface ChatRagTabProps {
   messages: ChatMessage[];
@@ -108,7 +106,7 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
                     : 'bg-canvas border border-border-default text-text-primary rounded-tl-xs shadow-xs space-y-2.5'
                 }`}
               >
-                <div className="whitespace-pre-wrap">{msg.content}</div>
+                <RichText content={msg.content} invert={msg.sender === 'user'} />
 
                 {/* Citations badges if present */}
                 {msg.citations && msg.citations.length > 0 && (

@@ -1,5 +1,8 @@
+'use client';
+
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   Search,
   BookOpen,
@@ -7,17 +10,32 @@ import {
   User as UserIcon,
   Settings,
   LogOut,
-  ChevronDown
+  ChevronDown,
+  Sun,
+  Moon,
+  X,
+  Menu,
 } from 'lucide-react';
 import type { Subject } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { useTheme } from '@/context/ThemeContext';
 import { resolveMediaUrl } from '@/lib/api';
+
+const ROUTE_TITLES: Record<string, string> = {
+  '/summaries': 'Tóm tắt',
+  '/quizzes': 'Ngân hàng Quiz',
+  '/chat': 'Hỏi đáp',
+  '/profile': 'Hồ sơ cá nhân',
+  '/settings': 'Cài đặt',
+};
 
 interface HeaderProps {
   activeSubject?: Subject;
   pageTitle?: string;
   searchQuery: string;
   onSearchChange: (query: string) => void;
+  onOpenMobileMenu?: () => void;
+  onOpenCommandPalette?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -25,10 +43,15 @@ export const Header: React.FC<HeaderProps> = ({
   pageTitle,
   searchQuery,
   onSearchChange,
+  onOpenMobileMenu,
+  onOpenCommandPalette,
 }) => {
   const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const pathname = usePathname();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -41,17 +64,46 @@ export const Header: React.FC<HeaderProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Activate Ctrl+K / Cmd+K shortcut
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (onOpenCommandPalette) {
+          onOpenCommandPalette();
+        } else {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onOpenCommandPalette]);
+
   return (
     <header className="dms-header">
-      {/* 1. Left: Breadcrumb */}
-      <div className="flex items-center gap-1.5 text-xs text-text-muted truncate min-w-0">
-        <BookOpen size={16} className="text-primary shrink-0" />
+      {/* 1. Left: Mobile Menu Button + Breadcrumb */}
+      <div className="flex items-center gap-2 text-xs text-text-muted truncate min-w-0">
+        {onOpenMobileMenu && (
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            className="md:hidden btn-icon p-1.5 rounded-lg border border-border-default bg-surface text-text-primary hover:bg-canvas cursor-pointer shrink-0"
+            title="Mở menu điều hướng"
+            aria-label="Mở menu điều hướng"
+          >
+            <Menu size={17} />
+          </button>
+        )}
+
+        <BookOpen size={16} className="text-primary shrink-0 hidden sm:block" />
         <Link href="/" className="font-semibold text-text-primary hover:text-primary transition-colors">
           Trang chủ
         </Link>
         <ChevronRight size={14} className="shrink-0 text-text-muted" />
         <span className="truncate font-medium text-text-secondary">
-          {pageTitle ? pageTitle : activeSubject ? activeSubject.title : 'Tất cả tài liệu'}
+          {pageTitle || (activeSubject ? activeSubject.title : ROUTE_TITLES[pathname] || 'Tất cả tài liệu')}
         </span>
       </div>
 
@@ -59,17 +111,66 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="dms-search-bar hidden sm:flex max-w-md w-full mx-4">
         <Search size={15} className="text-text-muted shrink-0" />
         <input
+          ref={searchInputRef}
           type="text"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Tìm nhanh tài liệu, môn học, từ khóa..."
           className="dms-search-input text-xs"
+          aria-label="Tìm kiếm tài liệu"
         />
-        <span className="dms-kbd-shortcut">⌘K</span>
+        {searchQuery ? (
+          <button
+            type="button"
+            onClick={() => onSearchChange('')}
+            className="p-0.5 rounded text-text-muted hover:text-text-primary cursor-pointer"
+            title="Xóa từ khóa"
+            aria-label="Xóa từ khóa tìm kiếm"
+          >
+            <X size={13} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenCommandPalette) {
+                onOpenCommandPalette();
+              } else {
+                searchInputRef.current?.focus();
+              }
+            }}
+            className="dms-kbd-shortcut cursor-pointer hover:border-primary"
+            title="Mở bảng lệnh nhanh (Ctrl+K)"
+          >
+            ⌘K
+          </button>
+        )}
       </div>
 
-      {/* 3. Right: Auth Area */}
-      <div className="flex items-center gap-3 shrink-0">
+      {/* 3. Right: Theme Toggle + Auth Area */}
+      <div className="flex items-center gap-2 shrink-0">
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="sm:hidden btn-icon p-2 rounded-xl border border-border-default bg-surface text-text-secondary hover:text-text-primary cursor-pointer"
+            title="Tìm kiếm nhanh"
+            aria-label="Mở tìm kiếm nhanh"
+          >
+            <Search size={16} />
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
+          aria-label={theme === 'dark' ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
+          className="btn-icon p-2 rounded-xl border border-border-default bg-surface hover:bg-surface-hover text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+        >
+          {theme === 'dark' ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} />}
+        </button>
+
         {user ? (
           /* User Profile with Dropdown */
           <div className="relative" ref={dropdownRef}>
