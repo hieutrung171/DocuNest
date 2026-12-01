@@ -54,13 +54,12 @@ export default function RegisterPage() {
   };
 
   const handleGoogleLogin = async () => {
+    setErrorMsg(null);
     try {
       setIsGoogleSubmitting(true);
       await loginWithGoogle();
-      router.push('/');
     } catch {
       setErrorMsg('Đăng ký với Google thất bại. Vui lòng thử lại.');
-    } finally {
       setIsGoogleSubmitting(false);
     }
   };

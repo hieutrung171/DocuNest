@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
@@ -17,6 +17,20 @@ export default function LoginPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+
+  // Show Google OAuth redirect errors if any
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get('error');
+    if (err === 'google_not_configured') {
+      setErrorMsg(
+        'Chưa cấu hình Google OAuth. Hãy thêm GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET vào file backend/.env.'
+      );
+    } else if (err === 'google_auth_failed') {
+      setErrorMsg('Đăng nhập bằng Google thất bại hoặc đã bị hủy. Vui lòng thử lại.');
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,13 +62,12 @@ export default function LoginPage() {
   };
 
   const handleGoogleLogin = async () => {
+    setErrorMsg(null);
     try {
       setIsGoogleSubmitting(true);
       await loginWithGoogle();
-      router.push('/');
     } catch {
       setErrorMsg('Đăng nhập với Google thất bại. Vui lòng thử lại.');
-    } finally {
       setIsGoogleSubmitting(false);
     }
   };
@@ -150,12 +163,16 @@ export default function LoginPage() {
               <label className="text-xs font-medium text-neutral-700">
                 Mật khẩu
               </label>
-              <a
-                href="#"
+              <Link
+                href={
+                  email.trim()
+                    ? `/forgot-password?email=${encodeURIComponent(email.trim())}`
+                    : '/forgot-password'
+                }
                 className="text-xs text-neutral-500 hover:text-neutral-900 transition-colors"
               >
                 Quên mật khẩu?
-              </a>
+              </Link>
             </div>
             <div className="relative">
               <input

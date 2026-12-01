@@ -2,8 +2,9 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
+  Home,
   UploadCloud,
   Folder,
   Plus,
@@ -23,8 +24,8 @@ interface SidebarProps {
   subjects: Subject[];
   selectedSubjectId?: string;
   onSelectSubject?: (subjectId: string) => void;
-  activeNavTab?: 'all' | 'progress';
-  onNavTabChange?: (tab: 'all' | 'progress') => void;
+  activeNavTab?: 'home' | 'all' | 'progress';
+  onNavTabChange?: (tab: 'home' | 'all' | 'progress') => void;
   onOpenCreateSubject?: () => void;
   onOpenUploadModal?: () => void;
   isMobileOpen?: boolean;
@@ -37,7 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   subjects,
   selectedSubjectId = 'all',
   onSelectSubject,
-  activeNavTab = 'all',
+  activeNavTab = 'home',
   onNavTabChange,
   onOpenCreateSubject,
   onOpenUploadModal,
@@ -45,7 +46,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const pathname = usePathname();
+  const router = useRouter();
 
+  const isHomeOverview = pathname === '/' && activeNavTab === 'home' && selectedSubjectId === 'all';
   const isHomeAll = pathname === '/' && activeNavTab === 'all' && selectedSubjectId === 'all';
   const isSummaries = pathname === '/summaries';
   const isQuizzes = pathname === '/quizzes';
@@ -73,21 +76,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {!isCollapsed && (
               <Link
                 href="/"
-                onClick={onCloseMobile}
+                onClick={() => {
+                  if (pathname === '/') {
+                    onSelectSubject?.('all');
+                    onNavTabChange?.('home');
+                  }
+                  onCloseMobile?.();
+                }}
                 className="flex items-center overflow-hidden"
               >
                 <DocuNestLogo variant="full" size="md" showTagline />
               </Link>
             )}
 
-            <div className="flex items-center gap-1 ml-auto">
-              {onCloseMobile && (
+            <div className={`flex items-center gap-1 ${isCollapsed ? 'mx-auto' : 'ml-auto'}`}>
+              {onCloseMobile && isMobileOpen && (
                 <button
                   type="button"
                   onClick={onCloseMobile}
                   title="Đóng menu"
                   aria-label="Đóng menu"
-                  className="md:hidden btn-icon p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface cursor-pointer"
+                  className="md:hidden inline-flex items-center justify-center p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface cursor-pointer transition-colors"
                 >
                   <X size={18} />
                 </button>
@@ -97,7 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={onToggleCollapse}
                 title={isCollapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
-                className="hidden md:inline-flex btn-icon p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface mx-auto cursor-pointer"
+                className="hidden md:inline-flex items-center justify-center p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface cursor-pointer transition-colors"
               >
                 {isCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
               </button>
@@ -138,6 +147,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           {/* Navigation Menu */}
           <nav className="p-2 space-y-1">
+            {/* 1. Trang chủ */}
+            {pathname === '/' && onNavTabChange ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectSubject?.('all');
+                  onNavTabChange('home');
+                  onCloseMobile?.();
+                }}
+                className={`nav-item w-full text-left cursor-pointer ${isHomeOverview ? 'active' : ''}`}
+                title="Trang chủ"
+              >
+                <Home size={17} className="shrink-0" />
+                {!isCollapsed && <span className="truncate">Trang chủ</span>}
+              </button>
+            ) : (
+              <Link
+                href="/"
+                onClick={onCloseMobile}
+                className={`nav-item w-full text-left cursor-pointer ${pathname === '/' ? 'active' : ''}`}
+                title="Trang chủ"
+              >
+                <Home size={17} className="shrink-0" />
+                {!isCollapsed && <span className="truncate">Trang chủ</span>}
+              </Link>
+            )}
+
+            {/* 2. Tất cả tài liệu */}
             {pathname === '/' && onNavTabChange ? (
               <button
                 type="button"
@@ -154,9 +191,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             ) : (
               <Link
-                href="/"
+                href="/?tab=all"
                 onClick={onCloseMobile}
-                className={`nav-item w-full text-left cursor-pointer ${pathname === '/' ? 'active' : ''}`}
+                className="nav-item w-full text-left cursor-pointer"
                 title="Tất cả tài liệu"
               >
                 <Folder size={17} className="shrink-0" />
@@ -209,7 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onOpenCreateSubject();
                       onCloseMobile?.();
                     }}
-                    className="text-primary hover:text-primary-hover p-1 rounded-md hover:bg-surface cursor-pointer"
+                    className="text-text-muted hover:text-text-primary p-1 rounded-md hover:bg-surface-hover cursor-pointer transition-colors"
                     title="Tạo môn học mới"
                   >
                     <Plus size={14} />
@@ -226,9 +263,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={sub.id}
                     type="button"
                     onClick={() => {
-                      if (onSelectSubject && onNavTabChange) {
+                      if (pathname === '/' && onSelectSubject && onNavTabChange) {
                         onSelectSubject(sub.id);
                         onNavTabChange('all');
+                      } else {
+                        router.push(`/?subject=${encodeURIComponent(sub.id)}`);
                       }
                       onCloseMobile?.();
                     }}
@@ -273,7 +312,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="w-full py-2 px-3 rounded-lg border border-dashed border-border-default hover:border-primary-400 hover:bg-primary-subtle/50 text-xs text-text-secondary hover:text-primary flex items-center justify-center gap-1.5 transition-colors cursor-pointer font-medium"
                 >
                   <Plus size={14} />
-                  <span>+ Tạo môn học mới</span>
+                  <span>Tạo môn học mới</span>
                 </button>
               </div>
             )}

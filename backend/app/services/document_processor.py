@@ -25,10 +25,10 @@ def extract_text_from_file(
 
             reader = PdfReader(str(file_path))
             page_count = len(reader.pages)
-            for page in reader.pages:
+            for idx, page in enumerate(reader.pages, start=1):
                 page_text = page.extract_text() or ""
                 if page_text.strip():
-                    text_parts.append(page_text.strip())
+                    text_parts.append(f"--- Trang {idx} ---\n{page_text.strip()}")
 
         elif file_type == "docx":
             from docx import Document as DocxDocument
@@ -50,13 +50,13 @@ def extract_text_from_file(
 
             prs = Presentation(str(file_path))
             page_count = len(prs.slides)
-            for slide in prs.slides:
+            for idx, slide in enumerate(prs.slides, start=1):
                 slide_lines: list[str] = []
                 for shape in slide.shapes:
                     if hasattr(shape, "text") and shape.text and shape.text.strip():
                         slide_lines.append(shape.text.strip())
                 if slide_lines:
-                    text_parts.append("\n".join(slide_lines))
+                    text_parts.append(f"--- Trang {idx} ---\n" + "\n".join(slide_lines))
 
         elif file_type in ("txt", "md"):
             raw = file_path.read_text(encoding="utf-8", errors="ignore")

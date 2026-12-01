@@ -143,7 +143,8 @@ export function normalizeSubject(sub: Subject): Subject {
     userId: userId,
     created_at: createdAt,
     createdAt: createdAt,
-    totalDocuments: sub.totalDocuments ?? 0,
+    total_documents: sub.total_documents ?? sub.totalDocuments ?? 0,
+    totalDocuments: sub.total_documents ?? sub.totalDocuments ?? 0,
     totalQuizzes: sub.totalQuizzes ?? 0,
     totalFlashcards: sub.totalFlashcards ?? 0,
     status: sub.status ?? 'active',
@@ -181,6 +182,42 @@ export const authApi = {
     return apiFetch<User>('/auth/me', {
       method: 'GET',
     });
+  },
+
+  /**
+   * Yêu cầu mã OTP 6 chữ số để đặt lại mật khẩu
+   */
+  async forgotPassword(email: string): Promise<{
+    message: string;
+    email_sent: boolean;
+    dev_otp?: string | null;
+  }> {
+    return apiFetch('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  /**
+   * Xác thực OTP và đặt lại mật khẩu mới
+   */
+  async resetPassword(data: {
+    email: string;
+    otp: string;
+    new_password: string;
+    confirm_password: string;
+  }): Promise<{ message: string }> {
+    return apiFetch('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  /**
+   * URL khởi chạy luồng Google OAuth 2.0 trên Backend
+   */
+  getGoogleLoginUrl(): string {
+    return `${API_BASE_URL}/auth/google/login`;
   },
 };
 
@@ -440,7 +477,7 @@ interface BackendSummary {
   title: string;
   short_overview: string;
   bullet_points: string[];
-  key_concepts: { term: string; definition: string; pageReference?: number }[];
+  key_concepts: { term: string; definition: string; details?: string; pageReference?: number }[];
   keywords: string[];
   estimated_reading_minutes: number;
   generated_by_model: string;
@@ -586,6 +623,25 @@ export const aiApi = {
     return normalizeSummary(raw);
   },
 
+  async deleteSummary(summaryId: string): Promise<void> {
+    await apiFetch<void>(`/ai/summaries/${summaryId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async explainTopic(
+    documentId: string,
+    topic: string
+  ): Promise<{ topic: string; explanation: string }> {
+    return apiFetch<{ topic: string; explanation: string }>(
+      `/ai/documents/${documentId}/explain-topic`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ topic }),
+      }
+    );
+  },
+
   async listQuizzes(params?: {
     subjectId?: string;
     documentId?: string;
@@ -724,10 +780,16 @@ export const aiApi = {
 
   async clearChatMessages(params?: {
     documentId?: string;
+    subjectId?: string;
     conversationId?: string;
   }): Promise<void> {
     const qs = new URLSearchParams();
-    if (params?.documentId) qs.set('document_id', params.documentId);
+    if (params?.documentId && params.documentId !== 'all') {
+      qs.set('document_id', params.documentId);
+    }
+    if (params?.subjectId && params.subjectId !== 'all') {
+      qs.set('subject_id', params.subjectId);
+    }
     if (params?.conversationId) qs.set('conversation_id', params.conversationId);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     await apiFetch<void>(`/ai/chat/messages${suffix}`, {

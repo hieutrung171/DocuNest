@@ -124,7 +124,6 @@ export const DocumentList: React.FC<DocumentListProps> = ({
             <th>Tên tài liệu</th>
             <th>Môn học</th>
             <th>Dung lượng</th>
-            <th>Trạng thái AI</th>
             <th className="text-right">Hành động</th>
           </tr>
         </thead>
@@ -168,25 +167,6 @@ export const DocumentList: React.FC<DocumentListProps> = ({
                 {/* File Size */}
                 <td className="font-mono text-xs text-text-muted">
                   {formatBytes(doc.fileSize)}
-                </td>
-
-                {/* AI Status */}
-                <td>
-                  {doc.aiStatus === 'ready' && (
-                    <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-medium">
-                      <CheckCircle2 size={13} /> Sẵn sàng
-                    </span>
-                  )}
-                  {doc.aiStatus !== 'ready' && doc.aiStatus !== 'error' && (
-                    <span className="inline-flex items-center gap-1 text-xs text-cta font-medium">
-                      <Clock size={13} className="animate-spin" /> {doc.processingProgress}%
-                    </span>
-                  )}
-                  {doc.aiStatus === 'error' && (
-                    <span className="inline-flex items-center gap-1 text-xs text-status-danger font-medium">
-                      <AlertCircle size={13} /> Lỗi
-                    </span>
-                  )}
                 </td>
 
                 {/* Actions */}

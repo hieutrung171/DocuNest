@@ -102,3 +102,12 @@ class ChatMessageResponse(BaseModel):
 class ChatExchangeResponse(BaseModel):
     user_message: ChatMessageResponse
     assistant_message: ChatMessageResponse
+
+
+class ExplainTopicRequest(BaseModel):
+    topic: str = Field(min_length=1, max_length=255)
+
+
+class ExplainTopicResponse(BaseModel):
+    topic: str
+    explanation: str

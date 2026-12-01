@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import {
   Sparkles,
@@ -7,8 +9,13 @@ import {
   Clock,
   Layers,
   FileCheck,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import type { Summary } from '@/types';
+import { aiApi } from '@/lib/api';
 import { SummarySkeleton } from './WorkspaceSkeletons';
 import { RichText } from '@/components/common/RichText';
 
@@ -17,6 +24,7 @@ interface SummaryTabProps {
   isLoading: boolean;
   onRegenerate: () => void;
   onJumpToPage: (page: number) => void;
+  hideToolbarAndTitle?: boolean;
 }
 
 export const SummaryTab: React.FC<SummaryTabProps> = ({
@@ -24,8 +32,13 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
   isLoading,
   onRegenerate,
   onJumpToPage,
+  hideToolbarAndTitle = false,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [expandedTerm, setExpandedTerm] = useState<string | null>(null);
+  const [deepDives, setDeepDives] = useState<Record<string, string>>({});
+  const [loadingTerm, setLoadingTerm] = useState<string | null>(null);
+  const [errorByTerm, setErrorByTerm] = useState<Record<string, string>>({});
 
   if (isLoading) {
     return <SummarySkeleton />;
@@ -39,7 +52,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
         </div>
         <h4 className="font-semibold text-sm text-text-primary mb-1">Chưa có bản tóm tắt</h4>
         <p className="text-xs text-text-muted max-w-xs mb-4">
-          Nhấn nút bên dưới để AI tự động trích xuất các ý chính, thuật ngữ và tạo bản tóm tắt.
+          Nhấn nút bên dưới để AI trích xuất các ý chính, thuật toán và khái niệm cốt lõi từ tài liệu.
         </p>
         <button
           type="button"
@@ -54,129 +67,243 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
   }
 
   const handleCopy = () => {
-    const textToCopy = `# ${summary.title}\n\n${summary.shortOverview}\n\n## Ý chính:\n${summary.bulletPoints
-      .map((b) => `- ${b}`)
-      .join('\n')}`;
+    const textToCopy = [
+      `# ${summary.title}`,
+      '',
+      summary.shortOverview,
+      '',
+      '## Các ý chính quan trọng:',
+      ...summary.bulletPoints.map((b, i) => `${i + 1}. ${b}`),
+      ...(summary.keyConcepts.length > 0
+        ? [
+            '',
+            '## Thuật toán & Khái niệm cốt lõi:',
+            ...summary.keyConcepts.map(
+              (c) => `- **${c.term}**: ${c.definition}${c.details ? `\n  ${c.details}` : ''}`
+            ),
+          ]
+        : []),
+    ].join('\n');
 
     navigator.clipboard.writeText(textToCopy);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const fetchDeepDive = async (term: string) => {
+    if (!summary) return;
+    setErrorByTerm((prev) => {
+      const next = { ...prev };
+      delete next[term];
+      return next;
+    });
+    try {
+      setLoadingTerm(term);
+      const res = await aiApi.explainTopic(summary.documentId, term);
+      setDeepDives((prev) => ({ ...prev, [term]: res.explanation }));
+    } catch (err) {
+      setErrorByTerm((prev) => ({
+        ...prev,
+        [term]:
+          err instanceof Error
+            ? err.message
+            : 'Không thể phân tích chi tiết chủ đề này.',
+      }));
+    } finally {
+      setLoadingTerm(null);
+    }
+  };
+
+  const handleToggleConcept = (term: string, hasBuiltInDetails: boolean) => {
+    if (expandedTerm === term) {
+      setExpandedTerm(null);
+      return;
+    }
+    setExpandedTerm(term);
+    // Nếu bản tóm tắt cũ chưa có `details` sẵn và chưa tải deep-dive -> tự gọi AI phân tích ngay!
+    if (!hasBuiltInDetails && !deepDives[term] && loadingTerm !== term) {
+      void fetchDeepDive(term);
+    }
+  };
+
   return (
     <div className="h-full flex flex-col overflow-hidden bg-surface">
       {/* Top Toolbar */}
-      <div className="p-4 border-b border-border-default flex items-center justify-between shrink-0 bg-canvas/40">
-        <div className="flex items-center gap-2">
-          <span className="file-badge badge-code">AI Generated</span>
-          <span className="text-xs text-text-muted flex items-center gap-1">
-            <Clock size={12} />
-            <span>Đọc ~{summary.estimatedReadingMinutes} phút</span>
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            title="Sao chép toàn bộ tóm tắt"
-          >
-            {copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-            <span>{copied ? 'Đã sao chép' : 'Sao chép'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onRegenerate}
-            className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            title="Tạo lại bản tóm tắt mới"
-          >
-            <RotateCw size={13} />
-            <span className="hidden sm:inline">Tạo lại</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Scrollable Summary Body */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-5 text-sm">
-        {/* Title & Short Overview */}
-        <div>
-          <h3 className="text-base font-bold text-text-primary tracking-tight mb-2">
+      {!hideToolbarAndTitle && (
+        <div className="px-4 py-2.5 border-b border-border-default flex items-center justify-between gap-2 shrink-0 bg-canvas/40">
+          <h3 className="text-sm font-bold text-text-primary tracking-tight truncate">
             {summary.title}
           </h3>
-          <div className="text-text-secondary leading-relaxed bg-primary-subtle/50 p-3.5 rounded-xl border border-primary-200/60 text-xs md:text-sm">
-            <RichText content={summary.shortOverview} />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              title="Sao chép toàn bộ tóm tắt"
+            >
+              {copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
+              <span>{copied ? 'Đã sao chép' : 'Sao chép'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onRegenerate}
+              className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              title="Tạo lại bản tóm tắt mới chi tiết hơn"
+            >
+              <RotateCw size={13} />
+              <span className="hidden sm:inline">Tạo lại</span>
+            </button>
           </div>
         </div>
+      )}
 
-        {/* Bullet Points */}
-        <div className="space-y-2">
+      {/* Scrollable Summary Body */}
+      <div className="flex-1 overflow-y-auto p-5 space-y-6 text-sm">
+        {/* 1. Short Overview */}
+        <section className="space-y-2.5">
+          <div className="text-text-secondary leading-relaxed bg-primary-subtle/40 p-4 rounded-xl border border-primary-200/60 text-xs sm:text-[13px]">
+            <RichText content={summary.shortOverview} />
+          </div>
+        </section>
+
+        {/* 2. Key Bullet Points (Numbered, Spacious & Scannable) */}
+        <section className="space-y-2.5">
           <h4 className="text-xs font-bold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
             <FileCheck size={14} className="text-primary" />
-            <span>Các ý chính quan trọng</span>
+            <span>Các ý chính trọng tâm ({summary.bulletPoints.length})</span>
           </h4>
-          <ul className="space-y-2">
+          <ol className="space-y-2">
             {summary.bulletPoints.map((point, idx) => (
               <li
                 key={idx}
-                className="flex items-start gap-2.5 text-xs text-text-secondary leading-relaxed p-2 rounded-lg hover:bg-canvas transition-colors"
+                className="flex items-start gap-3 text-xs sm:text-[13px] text-text-secondary leading-relaxed p-3 rounded-xl bg-canvas/70 border border-border-subtle"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 shrink-0"></span>
-                <RichText content={point} className="flex-1" />
+                <span className="w-5 h-5 rounded-full bg-primary-subtle text-primary text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  {idx + 1}
+                </span>
+                <RichText content={point} className="flex-1 min-w-0" />
               </li>
             ))}
-          </ul>
-        </div>
+          </ol>
+        </section>
 
-        {/* Key Concepts with Clickable Page References */}
-        <div className="space-y-2.5">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
-            <Layers size={14} className="text-cta" />
-            <span>Thuật ngữ & Khái niệm cốt lõi</span>
-          </h4>
-          <div className="space-y-2">
-            {summary.keyConcepts.map((item, idx) => (
-              <div
-                key={idx}
-                className="p-3 bg-canvas border border-border-default rounded-xl hover:border-primary-300 transition-colors"
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <strong className="text-xs font-semibold text-text-primary">
-                    {item.term}
-                  </strong>
-                  {item.pageReference && (
-                    <button
-                      type="button"
-                      onClick={() => onJumpToPage(item.pageReference!)}
-                      className="text-[11px] font-mono text-primary bg-primary-subtle border border-primary-200 px-1.5 py-0.5 rounded hover:bg-primary hover:text-white transition-colors cursor-pointer"
-                      title={`Nhảy tới trang ${item.pageReference}`}
-                    >
-                      [Trang {item.pageReference}]
-                    </button>
+        {/* 3. Clickable Expandable Algorithms & Key Concepts */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
+              <Layers size={14} className="text-cta" />
+              <span>Thuật toán & Khái niệm cốt lõi ({summary.keyConcepts.length})</span>
+            </h4>
+            <span className="text-[11px] text-text-muted">Nhấn vào từng mục để xem chi tiết</span>
+          </div>
+
+          <div className="space-y-2.5">
+            {summary.keyConcepts.map((item, idx) => {
+              const isExpanded = expandedTerm === item.term;
+              const isFetching = loadingTerm === item.term;
+              const deepDiveText = deepDives[item.term];
+              const termError = errorByTerm[item.term];
+              const hasDetails = Boolean(item.details && item.details.trim());
+
+              return (
+                <div
+                  key={idx}
+                  className={`rounded-xl border transition-all overflow-hidden ${
+                    isExpanded
+                      ? 'bg-surface border-primary-300 shadow-xs'
+                      : 'bg-canvas border-border-default hover:border-primary-300'
+                  }`}
+                >
+                  {/* Clickable Card Header */}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleConcept(item.term, hasDetails)}
+                    className="w-full text-left p-3.5 cursor-pointer flex items-start justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <strong className="text-xs sm:text-[13px] font-semibold text-text-primary">
+                          {item.term}
+                        </strong>
+                        {item.pageReference && (
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onJumpToPage(item.pageReference!);
+                            }}
+                            className="text-[10px] font-mono text-primary bg-primary-subtle border border-primary-200 px-1.5 py-0.5 rounded hover:bg-primary hover:text-white transition-colors"
+                            title={`Nhảy tới trang ${item.pageReference}`}
+                          >
+                            Trang {item.pageReference}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-text-muted leading-relaxed">
+                        <RichText content={item.definition} />
+                      </div>
+                    </div>
+
+                    <span className="p-1 rounded-md text-text-muted shrink-0 mt-0.5">
+                      {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </span>
+                  </button>
+
+                  {/* Expanded Detail & Live AI Deep-Dive Area */}
+                  {isExpanded && (
+                    <div className="px-3.5 pb-3.5 pt-2 border-t border-border-subtle space-y-3 bg-canvas/30">
+                      {/* Built-in summary details if available */}
+                      {hasDetails && !deepDiveText && (
+                        <div className="text-xs sm:text-[13px] text-text-secondary leading-relaxed">
+                          <RichText content={item.details!} />
+                        </div>
+                      )}
+
+                      {/* Live AI deep-dive loading */}
+                      {isFetching && (
+                        <div className="flex items-center gap-2 py-2 text-xs text-primary font-medium">
+                          <Loader2 size={14} className="animate-spin" />
+                          <span>AI đang đối chiếu tài liệu và phân tích chi tiết &ldquo;{item.term}&rdquo;...</span>
+                        </div>
+                      )}
+
+                      {/* Live AI deep-dive error */}
+                      {termError && (
+                        <div className="p-2.5 rounded-lg bg-status-danger-bg border border-red-200 text-xs text-status-danger flex items-center gap-2">
+                          <AlertCircle size={14} className="shrink-0" />
+                          <span>{termError}</span>
+                        </div>
+                      )}
+
+                      {/* Live AI deep-dive full Markdown result */}
+                      {deepDiveText && (
+                        <div className="p-3.5 rounded-lg bg-surface border border-border-default text-xs sm:text-[13px] text-text-secondary leading-relaxed space-y-2">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-primary flex items-center gap-1">
+                            <Sparkles size={11} />
+                            <span>Phân tích chuyên sâu từ tài liệu</span>
+                          </div>
+                          <RichText content={deepDiveText} />
+                        </div>
+                      )}
+
+                      {/* Trigger button for deeper RAG analysis */}
+                      {!isFetching && !deepDiveText && (
+                        <button
+                          type="button"
+                          onClick={() => void fetchDeepDive(item.term)}
+                          className="btn btn-secondary py-1.5 px-3 text-xs inline-flex items-center gap-1.5 text-primary border-primary-200 hover:bg-primary-subtle cursor-pointer"
+                        >
+                          <Sparkles size={13} />
+                          <span>Phân tích chuyên sâu hơn từ tài liệu</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
-                <div className="text-xs text-text-muted leading-relaxed">
-                  <RichText content={item.definition} />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
-        </div>
-
-        {/* Keywords */}
-        <div className="pt-2">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-text-muted mb-2">
-            Từ khóa tra cứu
-          </h4>
-          <div className="flex flex-wrap gap-1.5">
-            {summary.keywords.map((kw, idx) => (
-              <span key={idx} className="file-badge badge-code">
-                #{kw}
-              </span>
-            ))}
-          </div>
-        </div>
+        </section>
       </div>
     </div>
   );

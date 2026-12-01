@@ -5,9 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.ai_content import ChatMessage, Flashcard, QuizQuestion, Summary
 from app.models.document import Document
+from app.models.subject import Subject
 from app.models.user import User
 from app.routers.dependencies import get_current_user
 from app.schemas.ai import (
@@ -15,6 +17,8 @@ from app.schemas.ai import (
     ChatMessageResponse,
     ChatRequest,
     CreateManualFlashcardRequest,
+    ExplainTopicRequest,
+    ExplainTopicResponse,
     FlashcardResponse,
     GenerateFlashcardsRequest,
     GenerateQuizRequest,
@@ -23,6 +27,7 @@ from app.schemas.ai import (
     SummaryResponse,
 )
 from app.services.ai_service import (
+    explain_topic_in_document,
     generate_flashcards,
     generate_quiz,
     generate_rag_answer,
@@ -30,8 +35,10 @@ from app.services.ai_service import (
 )
 from app.services.rag_service import (
     chunk_text,
+    get_document_overview_pages,
     index_document_chunks,
     query_relevant_chunks,
+    search_document_pages,
 )
 
 router = APIRouter(prefix="/ai", tags=["ai"])
@@ -158,6 +165,83 @@ def create_or_regenerate_summary(
     db.commit()
     db.refresh(summary)
     return summary
+
+
+@router.delete("/summaries/{summary_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_summary(
+    summary_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    summary = db.scalar(
+        select(Summary).where(
+            Summary.id == summary_id,
+            Summary.user_id == current_user.id,
+        )
+    )
+    if summary is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy bản tóm tắt",
+        )
+    db.delete(summary)
+    db.commit()
+
+
+@router.post(
+    "/documents/{document_id}/explain-topic",
+    response_model=ExplainTopicResponse,
+)
+def explain_document_topic(
+    document_id: str,
+    data: ExplainTopicRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ExplainTopicResponse:
+    doc = _get_owned_document(db, document_id, current_user.id)
+    topic = data.topic.strip()
+
+    excerpts: list[str] = []
+
+    # 1. Tìm trực tiếp các đoạn chứa đúng tên thuật toán/khái niệm trong toàn bộ extracted_text
+    if doc.extracted_text:
+        full_text = doc.extracted_text
+        lower_text = full_text.lower()
+        needle = topic.lower()
+        # Lấy từ khóa chính (bỏ phần ngoặc nếu có, ví dụ "Heuristic (h)" -> "heuristic")
+        core_needle = needle.split("(")[0].strip() or needle
+
+        search_pos = 0
+        while len(excerpts) < 3:
+            idx = lower_text.find(core_needle, search_pos)
+            if idx == -1:
+                break
+            start = max(0, idx - 500)
+            end = min(len(full_text), idx + 1500)
+            snippet = full_text[start:end].strip()
+            if snippet:
+                excerpts.append(snippet)
+            search_pos = end
+
+    # 2. Bổ sung thêm các đoạn ngữ nghĩa từ ChromaDB
+    rag_chunks = query_relevant_chunks(
+        query=topic,
+        user_id=current_user.id,
+        document_id=doc.id,
+        top_k=3,
+    )
+    for chunk in rag_chunks:
+        snippet = (chunk.get("snippet") or "").strip()
+        if snippet and snippet not in excerpts:
+            excerpts.append(snippet)
+
+    explanation = explain_topic_in_document(
+        document_title=doc.title,
+        topic=topic,
+        context_excerpts=excerpts,
+        preferences=current_user.preferences,
+    )
+    return ExplainTopicResponse(topic=topic, explanation=explanation)
 
 
 # ==============================================================================
@@ -376,6 +460,30 @@ def rate_flashcard(
 # ==============================================================================
 # 4. RAG CHAT
 # ==============================================================================
+def _resolve_chat_conversation_id(
+    user_id: str,
+    document_id: str | None = None,
+    subject_id: str | None = None,
+    conversation_id: str | None = None,
+) -> str:
+    if conversation_id:
+        return conversation_id
+    if document_id and document_id != "all":
+        return f"doc_{document_id}"
+    if subject_id and subject_id != "all":
+        return f"subj_{subject_id}"
+    return f"general_{user_id}"
+
+
+def _resolve_disk_path(storage_path: str | None) -> str | None:
+    if not storage_path:
+        return None
+    rel_path = storage_path.lstrip("/")
+    if rel_path.startswith("uploads/"):
+        rel_path = rel_path[len("uploads/") :]
+    return str((settings.upload_dir / rel_path).resolve())
+
+
 @router.get("/chat/messages", response_model=list[ChatMessageResponse])
 def list_chat_messages(
     document_id: str | None = Query(default=None),
@@ -384,13 +492,16 @@ def list_chat_messages(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ChatMessage]:
-    stmt = select(ChatMessage).where(ChatMessage.user_id == current_user.id)
-    if conversation_id:
-        stmt = stmt.where(ChatMessage.conversation_id == conversation_id)
-    elif document_id and document_id != "all":
-        stmt = stmt.where(ChatMessage.document_id == document_id)
-    elif subject_id and subject_id != "all":
-        stmt = stmt.where(ChatMessage.subject_id == subject_id)
+    conv_id = _resolve_chat_conversation_id(
+        user_id=current_user.id,
+        document_id=document_id,
+        subject_id=subject_id,
+        conversation_id=conversation_id,
+    )
+    stmt = select(ChatMessage).where(
+        ChatMessage.user_id == current_user.id,
+        ChatMessage.conversation_id == conv_id,
+    )
     return list(db.scalars(stmt.order_by(ChatMessage.created_at.asc())))
 
 
@@ -404,54 +515,215 @@ def rag_chat(
     doc_id = data.document_id if data.document_id and data.document_id != "all" else None
     subj_id = data.subject_id if data.subject_id and data.subject_id != "all" else None
 
+    # Xác định chính xác danh sách tài liệu trong phạm vi hỏi đáp
+    scope_docs: list[Document] = []
     if doc_id:
         doc = _get_owned_document(db, doc_id, current_user.id)
         subj_id = doc.subject_id
+        scope_docs = [doc]
+        scope_label = f'tài liệu "{doc.title}"'
+    elif subj_id:
+        subject = db.scalar(
+            select(Subject).where(
+                Subject.id == subj_id,
+                Subject.user_id == current_user.id,
+            )
+        )
+        scope_docs = list(
+            db.scalars(
+                select(Document).where(
+                    Document.user_id == current_user.id,
+                    Document.subject_id == subj_id,
+                )
+            )
+        )
+        subject_name = subject.title if subject else "môn học đã chọn"
+        scope_label = f'môn học "{subject_name}" ({len(scope_docs)} tài liệu)'
+    else:
+        scope_docs = list(
+            db.scalars(
+                select(Document).where(Document.user_id == current_user.id)
+            )
+        )
+        scope_label = f"toàn bộ tài liệu đã tải lên ({len(scope_docs)} tài liệu)"
 
-    conversation_id = (
-        data.conversation_id
-        or (f"doc_{doc.id}" if doc else None)
-        or (f"subj_{subj_id}" if subj_id else f"general_{current_user.id}")
-    )
-
-    # 1. Tìm các đoạn trích dẫn liên quan từ ChromaDB
-    chunks = query_relevant_chunks(
-        query=data.query,
+    conversation_id = _resolve_chat_conversation_id(
         user_id=current_user.id,
         document_id=doc.id if doc else None,
         subject_id=subj_id,
-        top_k=4,
+        conversation_id=data.conversation_id,
     )
 
-    # Nếu chưa có trong ChromaDB nhưng tài liệu có extracted_text, tự động index và dùng luôn
-    if not chunks and doc and doc.extracted_text:
-        index_document_chunks(
-            document_id=doc.id,
-            user_id=current_user.id,
-            subject_id=doc.subject_id,
-            document_title=doc.title,
-            text=doc.extracted_text,
+    # Nếu phạm vi được chọn chưa có tài liệu nào -> thông báo ngay
+    if not scope_docs:
+        answer = (
+            f"Trong phạm vi **{scope_label}** hiện chưa có tài liệu nào được tải lên. "
+            "Hãy tải lên ít nhất một tài liệu để bắt đầu hỏi đáp RAG."
         )
-        chunks = query_relevant_chunks(
-            query=data.query,
+        user_msg = ChatMessage(
             user_id=current_user.id,
-            document_id=doc.id,
-            top_k=4,
+            document_id=None,
+            subject_id=subj_id,
+            conversation_id=conversation_id,
+            sender="user",
+            content=data.query.strip(),
+            citations=[],
         )
-        if not chunks:
-            fallback_parts = chunk_text(doc.extracted_text)[:3]
-            chunks = [
-                {
-                    "document_id": doc.id,
-                    "document_title": doc.title,
-                    "chunk_index": i,
-                    "snippet": part,
-                    "similarity_score": 0.8,
-                }
-                for i, part in enumerate(fallback_parts)
-            ]
+        assistant_msg = ChatMessage(
+            user_id=current_user.id,
+            document_id=None,
+            subject_id=subj_id,
+            conversation_id=conversation_id,
+            sender="assistant",
+            content=answer,
+            citations=[],
+        )
+        db.add(user_msg)
+        db.add(assistant_msg)
+        db.commit()
+        db.refresh(user_msg)
+        db.refresh(assistant_msg)
+        return ChatExchangeResponse(
+            user_message=user_msg,
+            assistant_message=assistant_msg,
+        )
 
-    # 2. Lấy lịch sử chat gần nhất
+    # 1. Tìm kiếm chính xác theo từng trang trong phạm vi tài liệu đã chọn
+    chunks: list[dict] = []
+    per_doc_k = 4 if doc else 3
+    max_total_chunks = 4 if doc else 6
+
+    all_page_hits: list[dict] = []
+    for target_doc in scope_docs:
+        disk_path = _resolve_disk_path(target_doc.storage_path)
+        doc_hits = search_document_pages(
+            query=data.query,
+            document_id=target_doc.id,
+            document_title=target_doc.title,
+            extracted_text=target_doc.extracted_text,
+            disk_path_str=disk_path,
+            file_type=target_doc.file_type,
+            top_k=per_doc_k,
+        )
+        all_page_hits.extend(doc_hits)
+
+    if all_page_hits:
+        all_page_hits.sort(
+            key=lambda item: (item.get("raw_score", 0.0), item.get("similarity_score", 0.0)),
+            reverse=True,
+        )
+        chunks = all_page_hits[:max_total_chunks]
+
+    # Kiểm tra xem câu hỏi có phải dạng hỏi tổng quan chung ("tóm tắt tài liệu này", "môn này có gì") không
+    q_lower = data.query.strip().lower()
+    overview_phrases = (
+        "tóm tắt",
+        "tổng quan",
+        "nội dung chính",
+        "tài liệu này",
+        "file này",
+        "môn này",
+        "chương này",
+        "gồm những gì",
+        "có những gì",
+        "nói về gì",
+        "ý chính",
+        "chủ đề chính",
+        "khái niệm quan trọng",
+        "thuật toán chính",
+        "công thức",
+        "ôn thi",
+        "giới thiệu",
+    )
+    is_overview_query = any(p in q_lower for p in overview_phrases)
+
+    # Nếu không tìm thấy bất kỳ trang nào khớp từ khóa trong phạm vi chọn & không phải câu hỏi tổng quan
+    # -> Trả lời NGAY lập tức rằng tài liệu/môn học đang chọn không có nội dung này (không gọi AI bịa)
+    if not chunks and not is_overview_query:
+        suggested_titles: list[str] = []
+        scope_ids = {d.id for d in scope_docs}
+        other_docs = list(
+            db.scalars(
+                select(Document).where(Document.user_id == current_user.id)
+            )
+        )
+        for other in other_docs:
+            if other.id in scope_ids:
+                continue
+            # Chỉ tìm nhanh trên extracted_text trong RAM (không mở PDF bằng pypdf) để gợi ý tức thì
+            other_hits = search_document_pages(
+                query=data.query,
+                document_id=other.id,
+                document_title=other.title,
+                extracted_text=other.extracted_text,
+                disk_path_str=None,
+                file_type=other.file_type,
+                top_k=1,
+            )
+            if other_hits:
+                suggested_titles.append(other.title)
+                if len(suggested_titles) >= 2:
+                    break
+
+        if suggested_titles:
+            joined = ", ".join(f"**{t}**" for t in suggested_titles)
+            answer = (
+                f"Trong phạm vi **{scope_label}** hiện **không có nội dung** liên quan đến câu hỏi của bạn.\n\n"
+                f"Gợi ý: Nội dung này có xuất hiện trong tài liệu {joined}. "
+                "Bạn hãy chuyển sang chọn tài liệu đó hoặc chọn **Tất cả tài liệu** để hỏi đáp nhé."
+            )
+        else:
+            answer = (
+                f"Trong phạm vi **{scope_label}** hiện **không có nội dung** liên quan đến câu hỏi của bạn.\n\n"
+                "Bạn có thể chuyển sang chọn **Tất cả tài liệu** hoặc tải lên tài liệu chứa nội dung này để hỏi tiếp."
+            )
+
+        user_msg = ChatMessage(
+            user_id=current_user.id,
+            document_id=doc.id if doc else None,
+            subject_id=subj_id,
+            conversation_id=conversation_id,
+            sender="user",
+            content=data.query.strip(),
+            citations=[],
+        )
+        assistant_msg = ChatMessage(
+            user_id=current_user.id,
+            document_id=doc.id if doc else None,
+            subject_id=subj_id,
+            conversation_id=conversation_id,
+            sender="assistant",
+            content=answer,
+            citations=[],
+        )
+        db.add(user_msg)
+        db.add(assistant_msg)
+        db.commit()
+        db.refresh(user_msg)
+        db.refresh(assistant_msg)
+        return ChatExchangeResponse(
+            user_message=user_msg,
+            assistant_message=assistant_msg,
+        )
+
+    # Với câu hỏi tổng quan chưa khớp từ khóa cụ thể -> lấy các trang mở đầu để AI tóm lược phạm vi đang chọn
+    used_overview_fallback = False
+    if not chunks:
+        used_overview_fallback = True
+        for target_doc in scope_docs[:3]:
+            disk_path = _resolve_disk_path(target_doc.storage_path)
+            chunks.extend(
+                get_document_overview_pages(
+                    document_id=target_doc.id,
+                    document_title=target_doc.title,
+                    extracted_text=target_doc.extracted_text,
+                    disk_path_str=disk_path,
+                    file_type=target_doc.file_type,
+                    max_pages=2 if doc else 1,
+                )
+            )
+
+    # 2. Lấy lịch sử chat gần nhất của đúng phạm vi (conversation_id)
     recent_msgs = list(
         db.scalars(
             select(ChatMessage)
@@ -464,24 +736,41 @@ def rag_chat(
     )
     history = [{"sender": m.sender, "content": m.content} for m in recent_msgs[-6:]]
 
-    # 3. Gọi Gemini sinh câu trả lời bám sát ngữ cảnh RAG
+    # 3. Gọi Gemini sinh câu trả lời bám sát NGHIÊM NGẶT phạm vi tài liệu đã chọn
     answer = generate_rag_answer(
         question=data.query.strip(),
         context_chunks=chunks,
         history=history,
         preferences=current_user.preferences,
+        scope_label=scope_label,
     )
 
-    citations = [
-        {
-            "id": f"cit_{uuid4().hex[:8]}",
-            "documentId": c.get("document_id", ""),
-            "documentTitle": c.get("document_title", "Tài liệu"),
-            "snippet": (c.get("snippet") or "")[:240],
-            "similarityScore": c.get("similarity_score", 0.8),
-        }
-        for c in chunks
-    ]
+    # Nếu AI xác nhận không có thông tin trong phạm vi -> không gắn citation giả
+    is_not_found = "hiện không có thông tin" in answer.lower()
+
+    # Khử trùng lặp dẫn chứng theo (document_id, page_number)
+    citations: list[dict] = []
+    if not is_not_found and not used_overview_fallback:
+        seen_cite_keys: set[tuple[str, int | None]] = set()
+        for c in chunks:
+            page_num = c.get("page_number")
+            doc_key = str(c.get("document_id", ""))
+            if page_num is None:
+                continue
+            cite_key = (doc_key, int(page_num))
+            if cite_key in seen_cite_keys:
+                continue
+            seen_cite_keys.add(cite_key)
+            citations.append(
+                {
+                    "id": f"cit_{uuid4().hex[:8]}",
+                    "documentId": doc_key,
+                    "documentTitle": c.get("document_title", "Tài liệu"),
+                    "pageNumber": int(page_num),
+                    "snippet": (c.get("snippet") or "")[:240],
+                    "similarityScore": c.get("similarity_score", 0.8),
+                }
+            )
 
     # 4. Lưu cả câu hỏi lẫn câu trả lời vào PostgreSQL
     user_msg = ChatMessage(
@@ -517,14 +806,20 @@ def rag_chat(
 @router.delete("/chat/messages", status_code=status.HTTP_204_NO_CONTENT)
 def clear_chat_messages(
     document_id: str | None = Query(default=None),
+    subject_id: str | None = Query(default=None),
     conversation_id: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> None:
-    stmt = delete(ChatMessage).where(ChatMessage.user_id == current_user.id)
-    if conversation_id:
-        stmt = stmt.where(ChatMessage.conversation_id == conversation_id)
-    elif document_id:
-        stmt = stmt.where(ChatMessage.document_id == document_id)
+    conv_id = _resolve_chat_conversation_id(
+        user_id=current_user.id,
+        document_id=document_id,
+        subject_id=subject_id,
+        conversation_id=conversation_id,
+    )
+    stmt = delete(ChatMessage).where(
+        ChatMessage.user_id == current_user.id,
+        ChatMessage.conversation_id == conv_id,
+    )
     db.execute(stmt)
     db.commit()

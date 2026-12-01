@@ -19,6 +19,7 @@ interface DocumentViewerProps {
 export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   document,
   extractedText,
+  targetPage,
   isOcrLoading = false,
   onRunOcr,
   onAskAIFromSelection,
@@ -152,7 +153,8 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
       {viewMode === 'file' && isPdf ? (
         <div className="flex-1 w-full h-full bg-neutral-100">
           <iframe
-            src={document.fileUrl}
+            key={targetPage ? `pdf-page-${targetPage}` : 'pdf-default'}
+            src={targetPage ? `${document.fileUrl}#page=${targetPage}` : document.fileUrl}
             title={document.title}
             className="w-full h-full border-0"
           />

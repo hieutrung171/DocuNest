@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { Subject, Document, LearningProgress, UserStats } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -26,6 +27,8 @@ import {
   Trash2,
   Download,
   Pencil,
+  ArrowRight,
+  BookOpen,
 } from 'lucide-react';
 
 const EMPTY_PROGRESS: LearningProgress = {
@@ -120,8 +123,21 @@ export default function DashboardPage() {
   const [selectedFileType, setSelectedFileType] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [activeNavTab, setActiveNavTab] = useState<'all' | 'progress'>('all');
+  const [activeNavTab, setActiveNavTab] = useState<'home' | 'all' | 'progress'>('home');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+
+  // Sync ?tab=all or ?subject=<id> when navigated from another page via Sidebar
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const subjectParam = params.get('subject');
+    if (subjectParam) {
+      setSelectedSubjectId(subjectParam);
+      setActiveNavTab('all');
+    } else if (params.get('tab') === 'all') {
+      setActiveNavTab('all');
+    }
+  }, []);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
@@ -345,10 +361,20 @@ export default function DashboardPage() {
         selectedSubjectId={selectedSubjectId}
         onSelectSubject={(id) => {
           setSelectedSubjectId(id);
-          setActiveNavTab('all');
+          if (id !== 'all') {
+            setActiveNavTab('all');
+          }
         }}
         activeNavTab={activeNavTab}
-        onNavTabChange={(tab) => setActiveNavTab(tab)}
+        onNavTabChange={(tab) => {
+          setActiveNavTab(tab);
+          if (tab === 'home') {
+            setSelectedSubjectId('all');
+            if (typeof window !== 'undefined' && window.location.search) {
+              window.history.replaceState(null, '', '/');
+            }
+          }
+        }}
         onOpenCreateSubject={() => {
           setEditingSubject(null);
           setIsSubjectModalOpen(true);
@@ -365,10 +391,26 @@ export default function DashboardPage() {
       <div className="dms-workspace">
         <Header
           activeSubject={activeSubject}
+          pageTitle={
+            activeSubject
+              ? undefined
+              : activeNavTab === 'home'
+                ? 'Trang chủ'
+                : 'Tất cả tài liệu'
+          }
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={(q) => {
+            setSearchQuery(q);
+            if (q.trim() && activeNavTab === 'home') {
+              setActiveNavTab('all');
+            }
+          }}
           onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+          onBackToAllDocuments={() => {
+            setSelectedSubjectId('all');
+            setActiveNavTab('all');
+          }}
         />
 
         <div className="dms-content-wrapper">
@@ -485,17 +527,152 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* SECTION 1: Progress Overview */}
-            <section aria-label="Tiến độ học tập">
-              <ProgressOverview
-                progress={progress}
-                stats={stats}
-                subjects={subjects}
-              />
-            </section>
+            {/* SECTION 1: Home Overview */}
+            {activeNavTab === 'home' && !activeSubject && (
+              <>
+                <section aria-label="Tiến độ học tập">
+                  <ProgressOverview
+                    progress={progress}
+                    stats={stats}
+                    subjects={subjects}
+                  />
+                </section>
 
-            {/* SECTION 2: Document Filters */}
-            {subjects.length > 0 && (
+                {/* AI Tools Quick Shortcuts */}
+                <section aria-label="Lối tắt AI" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Link
+                    href="/summaries"
+                    className="group p-4 rounded-xl bg-surface border border-border-default hover:border-primary/50 hover:shadow-xs transition-all flex items-start justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="w-8 h-8 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-cta flex items-center justify-center mb-2">
+                        <Sparkles size={16} />
+                      </div>
+                      <h3 className="text-xs font-semibold text-text-primary group-hover:text-primary transition-colors">
+                        Tóm tắt tài liệu AI
+                      </h3>
+                      <p className="text-[11px] text-text-muted leading-relaxed">
+                        Xem lại các bản tóm tắt ý chính và khái niệm trọng tâm.
+                      </p>
+                    </div>
+                    <ArrowRight size={14} className="text-text-muted group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+                  </Link>
+
+                  <Link
+                    href="/quizzes"
+                    className="group p-4 rounded-xl bg-surface border border-border-default hover:border-primary/50 hover:shadow-xs transition-all flex items-start justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="w-8 h-8 rounded-lg bg-primary-subtle text-primary flex items-center justify-center mb-2">
+                        <HelpCircle size={16} />
+                      </div>
+                      <h3 className="text-xs font-semibold text-text-primary group-hover:text-primary transition-colors">
+                        Ngân hàng Quiz
+                      </h3>
+                      <p className="text-[11px] text-text-muted leading-relaxed">
+                        Luyện tập bộ câu hỏi trắc nghiệm sinh ra từ bài giảng.
+                      </p>
+                    </div>
+                    <ArrowRight size={14} className="text-text-muted group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+                  </Link>
+
+                  <Link
+                    href="/chat"
+                    className="group p-4 rounded-xl bg-surface border border-border-default hover:border-primary/50 hover:shadow-xs transition-all flex items-start justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="w-8 h-8 rounded-lg bg-primary-subtle text-primary flex items-center justify-center mb-2">
+                        <Bot size={16} />
+                      </div>
+                      <h3 className="text-xs font-semibold text-text-primary group-hover:text-primary transition-colors">
+                        Hỏi đáp RAG
+                      </h3>
+                      <p className="text-[11px] text-text-muted leading-relaxed">
+                        Đặt câu hỏi trực tiếp trên toàn bộ tài liệu môn học của bạn.
+                      </p>
+                    </div>
+                    <ArrowRight size={14} className="text-text-muted group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+                  </Link>
+                </section>
+
+                {/* Your Subjects Grid */}
+                {subjects.length > 0 && (
+                  <section aria-label="Môn học của bạn" className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
+                        <BookOpen size={14} className="text-primary" />
+                        <span>Môn học của bạn ({subjects.length})</span>
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSubject(null);
+                          setIsSubjectModalOpen(true);
+                        }}
+                        className="text-xs font-medium text-primary hover:underline cursor-pointer"
+                      >
+                        + Tạo môn học
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {subjects.map((sub) => (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSubjectId(sub.id);
+                            setActiveNavTab('all');
+                          }}
+                          className="text-left p-3.5 rounded-xl bg-surface border border-border-default hover:border-primary/50 hover:shadow-xs transition-all cursor-pointer flex items-center justify-between gap-3 group"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0"
+                              style={{ backgroundColor: sub.colorHex || '#0D9488' }}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-text-primary truncate group-hover:text-primary transition-colors">
+                                {sub.title}
+                              </div>
+                              <div className="text-[11px] text-text-muted truncate">
+                                {sub.code ? `${sub.code} • ` : ''}
+                                {sub.totalDocuments ?? 0} tài liệu
+                              </div>
+                            </div>
+                          </div>
+                          <ArrowRight size={14} className="text-text-muted group-hover:text-primary shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Recent Documents Header */}
+                <div className="flex items-center justify-between pt-1">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
+                    <FileText size={14} className="text-primary" />
+                    <span>Tài liệu gần đây</span>
+                  </h2>
+                  {documents.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSubjectId('all');
+                        setActiveNavTab('all');
+                      }}
+                      className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Xem tất cả ({documents.length})</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* SECTION 2: Document Filters (shown on "Tất cả tài liệu" or inside a Subject) */}
+            {(activeNavTab !== 'home' || Boolean(activeSubject)) && subjects.length > 0 && (
               <section aria-label="Bộ lọc tài liệu" className="pt-1">
                 <DocumentFilters
                   selectedSubjectId={selectedSubjectId}
@@ -527,7 +704,11 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <DocumentList
-                  documents={filteredDocuments}
+                  documents={
+                    activeNavTab === 'home' && !activeSubject
+                      ? filteredDocuments.slice(0, 6)
+                      : filteredDocuments
+                  }
                   subjects={subjects}
                   viewMode={viewMode}
                   selectedDocumentId={selectedDocument?.id}

@@ -30,20 +30,17 @@ def _get_gemini_client():
     return genai.Client(api_key=api_key)
 
 
-def _sample_document_text(text: str, max_chars: int = 14000) -> str:
-    """Lấy mẫu thông minh (đầu + giữa + cuối) nếu tài liệu dài để vừa nhanh vừa bao quát toàn sách."""
+def _sample_document_text(text: str, max_chars: int = 24000) -> str:
+    """Lấy mẫu thông minh 5 lát cắt trải đều toàn tài liệu để vừa nhanh vừa không bỏ sót thuật toán/chương nào."""
     cleaned = text.strip()
     if len(cleaned) <= max_chars:
         return cleaned
-    part = max_chars // 3
-    mid_start = max(0, (len(cleaned) // 2) - (part // 2))
-    return (
-        cleaned[:part]
-        + "\n\n[...]\n\n"
-        + cleaned[mid_start : mid_start + part]
-        + "\n\n[...]\n\n"
-        + cleaned[-part:]
-    )
+    slices = 5
+    part = max_chars // slices
+    total_len = len(cleaned)
+    step = (total_len - part) / (slices - 1)
+    segments = [cleaned[int(i * step) : int(i * step) + part] for i in range(slices)]
+    return "\n\n[...]\n\n".join(segments)
 
 
 def _call_gemini_with_fallback(prompt: str, expect_json: bool = False) -> tuple[str, str]:
@@ -171,25 +168,35 @@ def generate_summary(
     lang = _language_label(preferences)
     detail = (preferences or {}).get("summary_detail", "standard")
     detail_instruction = {
-        "concise": "Tóm tắt ngắn gọn, súc tích (3-4 ý chính, 3 khái niệm cốt lõi).",
-        "standard": "Tóm tắt cân bằng, đầy đủ (5-6 ý chính, 4-5 khái niệm quan trọng).",
-        "detailed": "Tóm tắt chuyên sâu, phân tích kỹ công thức/nguyên lý (7-9 ý chính, 6-8 khái niệm).",
-    }.get(detail, "Tóm tắt cân bằng, đầy đủ.")
+        "concise": "Tóm tắt súc tích nhưng rõ cấu trúc (5-6 ý chính có tiêu đề in đậm, 4-5 khái niệm/thuật toán cốt lõi kèm giải thích ngắn).",
+        "standard": "Tóm tắt chi tiết, mạch lạc, dễ ôn thi (7-9 ý chính có tiêu đề in đậm theo từng phần, 6-8 thuật toán/khái niệm quan trọng kèm giải thích cơ chế hoạt động, công thức và đặc điểm nổi bật).",
+        "detailed": "Tóm tắt chuyên sâu toàn diện (9-12 ý chính chi tiết, 8-12 thuật toán/khái niệm kèm phân tích nguyên lý, công thức toán học, độ phức tạp, ưu/nhược điểm và ứng dụng).",
+    }.get(detail, "Tóm tắt chi tiết, mạch lạc, dễ ôn thi.")
 
     clipped_text = _sample_document_text(extracted_text)
-    prompt = f"""Bạn là trợ lý học tập đại học chuyên nghiệp. Hãy đọc tài liệu sau và trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm lời giải thích bên ngoài) bằng ngôn ngữ {lang}.
+    prompt = f"""Bạn là giảng viên và trợ lý học tập đại học chuyên nghiệp. Hãy đọc kỹ tài liệu sau và trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm lời giải thích bên ngoài) bằng ngôn ngữ {lang}.
 Yêu cầu độ chi tiết: {detail_instruction}
+Lưu ý trình bày cho dễ đọc:
+- Mỗi phần tử trong `bulletPoints` nên bắt đầu bằng cụm từ khóa in đậm (ví dụ: "**Thuật toán A***: Kết hợp chi phí thực tế $g(n)$ và hàm heuristic $h(n)$ theo công thức $f(n) = g(n) + h(n)$...").
+- Trong `keyConcepts`, hãy liệt kê đầy đủ các thuật toán, mô hình, định lý hoặc khái niệm quan trọng trong tài liệu. Mỗi mục gồm:
+  - `term`: Tên thuật toán/khái niệm ngắn gọn
+  - `definition`: Mô tả ngắn gọn 1-2 câu để nhìn nhanh
+  - `details`: Phân tích chi tiết hơn (3-5 câu dạng Markdown ngắn gọn: cơ chế/các bước hoạt động, công thức nếu có, ưu/nhược điểm hoặc điều kiện áp dụng) để khi sinh viên bấm vào sẽ xem được đầy đủ.
 
 Cấu trúc JSON bắt buộc:
 {{
-  "title": "Tiêu đề bản tóm tắt ngắn gọn",
-  "shortOverview": "Đoạn tổng quan 2-4 câu về nội dung tài liệu",
-  "bulletPoints": ["Ý chính 1", "Ý chính 2", "..."],
+  "title": "Tiêu đề bản tóm tắt ngắn gọn, rõ chủ đề",
+  "shortOverview": "Đoạn tổng quan 3-4 câu mạch lạc về bức tranh toàn cảnh và mục tiêu của tài liệu",
+  "bulletPoints": ["**Tiêu đề ý 1**: Nội dung giải thích rõ ràng...", "**Tiêu đề ý 2**: ..."],
   "keyConcepts": [
-    {{"term": "Tên khái niệm", "definition": "Giải thích rõ ràng"}}
+    {{
+      "term": "Tên thuật toán / khái niệm",
+      "definition": "Định nghĩa tóm tắt 1-2 câu",
+      "details": "Giải thích chi tiết cơ chế, công thức, ưu/nhược điểm và ví dụ áp dụng..."
+    }}
   ],
   "keywords": ["từ khóa 1", "từ khóa 2"],
-  "estimatedReadingMinutes": 3
+  "estimatedReadingMinutes": 4
 }}
 
 Tên tài liệu: {title}
@@ -207,13 +214,14 @@ Nội dung tài liệu:
                 {
                     "term": str(c.get("term", "")),
                     "definition": str(c.get("definition", "")),
+                    "details": str(c.get("details", "")).strip() or None,
                 }
                 for c in (parsed.get("keyConcepts") or [])
                 if isinstance(c, dict) and c.get("term")
             ],
-            "keywords": [str(k) for k in (parsed.get("keywords") or [])][:10],
+            "keywords": [str(k) for k in (parsed.get("keywords") or [])][:12],
             "estimated_reading_minutes": max(
-                1, int(parsed.get("estimatedReadingMinutes") or 3)
+                1, int(parsed.get("estimatedReadingMinutes") or 4)
             ),
             "generated_by_model": used_model,
         }
@@ -349,23 +357,35 @@ def generate_rag_answer(
     context_chunks: list[dict[str, Any]],
     history: list[dict[str, str]],
     preferences: dict[str, Any] | None = None,
+    scope_label: str = "các tài liệu đã chọn",
 ) -> str:
     lang = _language_label(preferences)
 
-    context_block = "\n\n".join(
-        f"[Nguồn {i + 1} - {c.get('document_title', 'Tài liệu')}]:\n{c.get('snippet', '')}"
-        for i, c in enumerate(context_chunks)
-    )
+    context_lines: list[str] = []
+    for i, c in enumerate(context_chunks):
+        page_num = c.get("page_number")
+        page_tag = f" (Trang {page_num})" if page_num else ""
+        context_lines.append(
+            f"[Nguồn {i + 1} - {c.get('document_title', 'Tài liệu')}{page_tag}]:\n{c.get('snippet', '')}"
+        )
+    context_block = "\n\n".join(context_lines)
     history_block = "\n".join(
         f"{'Sinh viên' if h['sender'] == 'user' else 'Trợ lý'}: {h['content']}"
         for h in history[-6:]
     )
 
-    prompt = f"""Bạn là trợ lý học tập AI (RAG) của DocuNest. Hãy trả lời câu hỏi của sinh viên bằng ngôn ngữ {lang}, trình bày mạch lạc bằng Markdown (có thể dùng gạch đầu dòng, in đậm thuật ngữ).
-QUAN TRỌNG: Hãy ưu tiên bám sát hoàn toàn vào các đoạn trích từ tài liệu cung cấp bên dưới. Nếu thông tin không có trong tài liệu, hãy nói rõ là tài liệu chưa đề cập rồi mới bổ sung kiến thức nền nếu cần.
+    prompt = f"""Bạn là trợ lý hỏi đáp tài liệu RAG của DocuNest. Phạm vi tài liệu sinh viên đang chọn là: **{scope_label}**.
+Hãy trả lời câu hỏi của sinh viên bằng ngôn ngữ {lang} thật rõ ràng, mạch lạc và dễ đọc.
 
-=== NGỮ CẢNH TRÍCH XUẤT TỪ TÀI LIỆU ===
-{context_block or "(Không tìm thấy đoạn văn bản trích xuất phù hợp)"}
+QUY TẮC BẮT BUỘC:
+1. **CHỈ ĐƯỢC TRẢ LỜI DỰA TRÊN NGỮ CẢNH TÀI LIỆU BÊN DƯỚI** thuộc phạm vi **{scope_label}**.
+2. **TUYỆT ĐỐI KHÔNG dùng kiến thức bên ngoài** hoặc suy diễn nội dung không có trong ngữ cảnh cung cấp. Nếu câu hỏi đề cập đến chủ đề/kiến thức không xuất hiện trong các đoạn trích của **{scope_label}** (hoặc ngữ cảnh trống), hãy trả lời ngắn gọn, trung thực đúng 1-2 câu:
+   "Trong phạm vi **{scope_label}** hiện không có thông tin về nội dung bạn hỏi. Bạn có thể chuyển sang chọn **Tất cả tài liệu** hoặc chọn đúng tài liệu/môn học chứa kiến thức này."
+3. **Đi thẳng vào câu trả lời** — KHÔNG mở đầu bằng các câu chào dài dòng ("Chào bạn, mình là trợ lý học tập...").
+4. Trình bày gọn gàng bằng Markdown: dùng **tiêu đề nhỏ in đậm**, gạch đầu dòng súc tích, công thức toán bọc trong `$...$`. Khi trích dẫn ý từ nguồn nào có tên tài liệu/số trang, ghi gọn *(Tên tài liệu - Trang X)* hoặc *(Trang X)* trong câu.
+
+=== NGỮ CẢNH TRÍCH XUẤT TỪ {scope_label.upper()} ===
+{context_block or "(Không tìm thấy đoạn văn bản nào khớp trong phạm vi tài liệu đang chọn)"}
 
 === LỊCH SỬ HỘI THOẠI GẦN ĐÂY ===
 {history_block or "(Chưa có)"}
@@ -382,4 +402,38 @@ QUAN TRỌNG: Hãy ưu tiên bám sát hoàn toàn vào các đoạn trích từ
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Lỗi khi gọi Gemini hỏi đáp RAG: {exc}",
+        ) from exc
+
+
+def explain_topic_in_document(
+    document_title: str,
+    topic: str,
+    context_excerpts: list[str],
+    preferences: dict[str, Any] | None = None,
+) -> str:
+    """Phân tích chuyên sâu một thuật toán/khái niệm cụ thể dựa trên trích đoạn tài liệu."""
+    lang = _language_label(preferences)
+    context_block = "\n\n---\n\n".join(context_excerpts[:5])
+
+    prompt = f"""Bạn là giảng viên đại học hướng dẫn sinh viên ôn thi. Hãy phân tích chuyên sâu, rõ ràng và cực kỳ dễ đọc về chủ đề/thuật toán "{topic}" trong tài liệu "{document_title}" bằng ngôn ngữ {lang}.
+Sử dụng Markdown sạch sẽ (tiêu đề nhỏ in đậm, gạch đầu dòng ngắn gọn, công thức toán bọc trong `$...$` hoặc `$$...$$`).
+
+Hãy trình bày ngắn gọn nhưng đầy đủ theo cấu trúc sau (bỏ qua mục nào không phù hợp với chủ đề):
+- **Ý tưởng cốt lõi**: Giải thích trực quan bản chất trong 2-3 câu.
+- **Cơ chế / Các bước hoạt động**: Liệt kê từng bước rõ ràng (hoặc công thức chính).
+- **Tính chất / Độ phức tạp & Ưu – Nhược điểm**: Nếu là thuật toán, nêu tính đầy đủ, tối ưu, độ phức tạp thời gian/không gian hoặc ưu/nhược điểm.
+- **Ví dụ minh họa / Lưu ý khi đi thi**: 1 ví dụ ngắn gọn dễ hiểu bám sát tài liệu.
+
+=== TRÍCH ĐOẠN LIÊN QUAN TRONG TÀI LIỆU ===
+{context_block or "(Chưa trích xuất được đoạn cụ thể, hãy giải thích bám sát tên chủ đề trong ngữ cảnh học phần)"}
+"""
+    try:
+        raw_text, _ = _call_gemini_with_fallback(prompt)
+        return raw_text.strip() or "Chưa thể phân tích chi tiết chủ đề này lúc này."
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Lỗi khi gọi Gemini phân tích chuyên sâu: {exc}",
         ) from exc

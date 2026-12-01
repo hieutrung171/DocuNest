@@ -73,11 +73,11 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
       </div>
 
       {/* Right: Subject Dropdown & View Mode Toggle */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2.5 shrink-0">
         <select
           value={selectedSubjectId}
           onChange={(e) => onSubjectChange(e.target.value)}
-          className="form-input text-xs py-1.5 px-3 bg-canvas border-border-default cursor-pointer font-medium"
+          className="h-8 px-2.5 rounded-lg text-xs bg-canvas text-text-primary border border-border-default cursor-pointer font-medium max-w-[200px] focus:outline-none focus:border-primary transition-colors"
           aria-label="Lọc theo môn học"
         >
           <option value="all">Tất cả môn học ({subjects.length})</option>
@@ -88,16 +88,16 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
           ))}
         </select>
 
-        <span className="text-xs text-text-muted hidden sm:inline">
+        <span className="text-xs text-text-muted hidden sm:inline whitespace-nowrap shrink-0">
           <strong className="text-text-primary font-semibold">{totalCount}</strong> tài liệu
         </span>
 
         {/* Grid vs List View Toggle */}
-        <div className="flex items-center border border-border-default rounded-lg overflow-hidden bg-canvas p-0.5">
+        <div className="inline-flex items-center shrink-0 border border-border-default rounded-lg bg-canvas p-0.5">
           <button
             type="button"
             onClick={() => onViewModeChange('grid')}
-            className={`p-1.5 rounded-md cursor-pointer transition-colors ${
+            className={`p-1.5 rounded-md cursor-pointer transition-colors shrink-0 ${
               viewMode === 'grid'
                 ? 'bg-surface text-primary shadow-xs font-semibold'
                 : 'text-text-muted hover:text-text-primary'
@@ -110,7 +110,7 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
           <button
             type="button"
             onClick={() => onViewModeChange('list')}
-            className={`p-1.5 rounded-md cursor-pointer transition-colors ${
+            className={`p-1.5 rounded-md cursor-pointer transition-colors shrink-0 ${
               viewMode === 'list'
                 ? 'bg-surface text-primary shadow-xs font-semibold'
                 : 'text-text-muted hover:text-text-primary'

@@ -76,4 +76,5 @@ class SubjectResponse(BaseModel):
     semester: str | None
     credit_hours: int
     color_hex: str
+    total_documents: int = 0
     created_at: datetime

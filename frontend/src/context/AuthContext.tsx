@@ -80,8 +80,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithGoogle = async (): Promise<boolean> => {
-    // Fallback cho demo OAuth: thông báo rõ ràng cho người dùng
-    throw new Error('Tính năng Đăng nhập bằng Google đang được hoàn thiện. Vui lòng đăng ký/đăng nhập bằng email.');
+    if (typeof window !== 'undefined') {
+      window.location.href = authApi.getGoogleLoginUrl();
+    }
+    return true;
   };
 
   const logout = () => {

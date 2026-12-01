@@ -58,26 +58,15 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
   const renderAIStatusBadge = (status: DocumentAIStatus, progress: number) => {
     switch (status) {
       case 'ready':
-        return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-full">
-            <CheckCircle2 size={12} />
-            <span>AI Sẵn sàng</span>
-          </span>
-        );
+      case 'uploaded':
+        return null;
       case 'extracting':
       case 'summarizing':
       case 'embedding':
         return (
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-cta bg-cta-50 dark:bg-orange-950/40 border border-cta-200 dark:border-orange-900 px-2 py-0.5 rounded-full">
             <Clock size={12} className="animate-spin" />
-            <span>Đang xử lý AI ({progress}%)</span>
-          </span>
-        );
-      case 'uploaded':
-        return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-text-muted bg-canvas border border-border-default px-2 py-0.5 rounded-full">
-            <Clock size={12} />
-            <span>Đã lưu tệp</span>
+            <span>Đang xử lý ({progress}%)</span>
           </span>
         );
       case 'error':
@@ -152,20 +141,33 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         </div>
       </div>
 
-      {/* Bottom Status & Actions */}
-      <div className="pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2">
-        {renderAIStatusBadge(document.aiStatus, document.processingProgress)}
+      {/* Bottom Actions */}
+      <div
+        className="pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {renderAIStatusBadge(document.aiStatus, document.processingProgress) || (
+          onOpenWorkspace ? (
+            <button
+              type="button"
+              onClick={() => onOpenWorkspace(document)}
+              className="text-xs font-medium text-primary hover:text-primary-hover inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <BookOpen size={13} />
+              <span>Mở tài liệu</span>
+            </button>
+          ) : (
+            <span />
+          )
+        )}
 
-        <div
-          className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="flex items-center gap-0.5">
           {document.aiStatus === 'ready' && onOpenSummary && (
             <button
               type="button"
               onClick={() => onOpenSummary(document)}
-              title="Xem tóm tắt AI"
-              className="btn-icon p-1.5 text-primary hover:bg-primary-subtle rounded-md cursor-pointer"
+              title="Xem tóm tắt"
+              className="btn-icon p-1.5 text-text-muted hover:text-primary hover:bg-primary-subtle rounded-md cursor-pointer"
             >
               <Sparkles size={14} />
             </button>
@@ -175,7 +177,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
               type="button"
               onClick={() => onStartQuiz(document)}
               title="Làm bài trắc nghiệm"
-              className="btn-icon p-1.5 text-cta hover:bg-cta-subtle rounded-md cursor-pointer"
+              className="btn-icon p-1.5 text-text-muted hover:text-cta hover:bg-cta-subtle rounded-md cursor-pointer"
             >
               <HelpCircle size={14} />
             </button>

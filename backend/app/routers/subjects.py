@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.models.document import Document
 from app.models.subject import Subject
 from app.models.user import User
 from app.routers.dependencies import get_current_user
@@ -31,14 +32,36 @@ def get_owned_subject(db: Session, subject_id: str, user_id: str) -> Subject:
 def list_subjects(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> list[Subject]:
-    return list(
+) -> list[SubjectResponse]:
+    subjects = list(
         db.scalars(
             select(Subject)
             .where(Subject.user_id == current_user.id)
             .order_by(Subject.created_at.desc())
         )
     )
+    doc_counts = dict(
+        db.execute(
+            select(Document.subject_id, func.count(Document.id))
+            .where(Document.user_id == current_user.id)
+            .group_by(Document.subject_id)
+        ).all()
+    )
+    return [
+        SubjectResponse(
+            id=s.id,
+            user_id=s.user_id,
+            title=s.title,
+            code=s.code,
+            description=s.description,
+            semester=s.semester,
+            credit_hours=s.credit_hours,
+            color_hex=s.color_hex,
+            total_documents=int(doc_counts.get(s.id, 0)),
+            created_at=s.created_at,
+        )
+        for s in subjects
+    ]
 
 
 @router.post(

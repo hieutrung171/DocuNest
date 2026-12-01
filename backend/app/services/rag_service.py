@@ -171,3 +171,172 @@ def query_relevant_chunks(
         return matches
     except Exception:
         return []
+
+
+_VI_STOPWORDS = {
+    "là", "như", "nào", "gì", "của", "và", "các", "trong", "cho", "về", "với",
+    "một", "những", "được", "có", "không", "từ", "đến", "khi", "thế", "sao",
+    "hãy", "giải", "thích", "trình", "bày", "nêu", "cho", "biết", "tôi", "mình",
+    "bạn", "tài", "liệu", "này", "đó", "thuật", "toán", "khái", "niệm", "the",
+    "is", "are", "what", "how", "why", "of", "in", "to", "a", "an",
+}
+
+
+_PAGE_CACHE: dict[str, list[tuple[int, str]]] = {}
+
+
+def _extract_pages_for_search(
+    extracted_text: str | None,
+    disk_path_str: str | None,
+    file_type: str,
+) -> list[tuple[int, str]]:
+    """Lấy danh sách (page_number, page_text) chính xác từng trang/slide (có cache RAM siêu nhanh)."""
+    import re
+    from pathlib import Path
+
+    if extracted_text:
+        marker_pattern = re.compile(r"(?:^|\n)---\s*Trang\s+(\d+)\s*---\s*\n")
+        matches = list(marker_pattern.finditer(extracted_text))
+        if matches:
+            pages: list[tuple[int, str]] = []
+            for i, m in enumerate(matches):
+                page_num = int(m.group(1))
+                start = m.end()
+                end = matches[i + 1].start() if i + 1 < len(matches) else len(extracted_text)
+                body = extracted_text[start:end].strip()
+                if body:
+                    pages.append((page_num, body))
+            if pages:
+                return pages
+
+    # Fallback cho PDF đã upload trước khi gắn nhãn trang: đọc 1 lần rồi lưu cache RAM
+    if disk_path_str and file_type == "pdf":
+        if disk_path_str in _PAGE_CACHE:
+            return _PAGE_CACHE[disk_path_str]
+        p = Path(disk_path_str)
+        if p.is_file():
+            try:
+                from pypdf import PdfReader
+
+                reader = PdfReader(str(p))
+                pages = []
+                for idx, page in enumerate(reader.pages, start=1):
+                    txt = (page.extract_text() or "").strip()
+                    if txt:
+                        pages.append((idx, txt))
+                if pages:
+                    if len(_PAGE_CACHE) > 20:
+                        _PAGE_CACHE.clear()
+                    _PAGE_CACHE[disk_path_str] = pages
+                    return pages
+            except Exception:
+                pass
+
+    # Fallback cho file DOCX/TXT/MD không có marker "--- Trang X ---"
+    if extracted_text and extracted_text.strip():
+        parts = chunk_text(extracted_text, chunk_size=1200, overlap=150)
+        if parts:
+            return [(idx, part) for idx, part in enumerate(parts, start=1)]
+
+    return []
+
+
+def get_document_overview_pages(
+    document_id: str,
+    document_title: str,
+    extracted_text: str | None,
+    disk_path_str: str | None = None,
+    file_type: str = "pdf",
+    max_pages: int = 2,
+) -> list[dict[str, Any]]:
+    """Lấy các trang mở đầu của tài liệu để trả lời các câu hỏi tổng quan."""
+    pages = _extract_pages_for_search(extracted_text, disk_path_str, file_type)
+    results: list[dict[str, Any]] = []
+    for pnum, txt in pages[:max_pages]:
+        results.append(
+            {
+                "document_id": document_id,
+                "document_title": document_title,
+                "page_number": pnum,
+                "snippet": txt[:900],
+                "similarity_score": 0.6,
+                "raw_score": 0.5,
+            }
+        )
+    return results
+
+
+def search_document_pages(
+    query: str,
+    document_id: str,
+    document_title: str,
+    extracted_text: str | None,
+    disk_path_str: str | None = None,
+    file_type: str = "pdf",
+    top_k: int = 4,
+) -> list[dict[str, Any]]:
+    """
+    Tìm chính xác các trang/slide chứa nội dung liên quan nhất đến câu hỏi
+    (ưu tiên từ khóa chuyên ngành như DFS, BFS, A*, Heuristic, Tabu Search...).
+    """
+    import re
+
+    pages = _extract_pages_for_search(extracted_text, disk_path_str, file_type)
+    if not pages:
+        return []
+
+    raw_tokens = re.findall(r"[a-zA-Z0-9À-ỹ\*\+\-_]+", query.lower())
+    keywords = [t for t in raw_tokens if len(t) >= 2 and t not in _VI_STOPWORDS]
+    if not keywords:
+        keywords = [t for t in raw_tokens if len(t) >= 2]
+    if not keywords:
+        return []
+
+    # Tính document frequency để ưu tiên từ khóa đặc trưng (IDF-like)
+    total_pages = len(pages)
+    df: dict[str, int] = {}
+    lower_pages = [(pnum, txt, txt.lower()) for pnum, txt in pages]
+    for kw in set(keywords):
+        df[kw] = sum(1 for _, _, low in lower_pages if kw in low)
+
+    scored: list[tuple[float, int, str]] = []
+    for pnum, txt, low in lower_pages:
+        score = 0.0
+        matched_kws = 0
+        for kw in set(keywords):
+            # Khớp ranh giới từ cho mã ngắn (dfs, bfs, ucs, a*)
+            if len(kw) <= 4 and kw.isascii():
+                hits = len(re.findall(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", low))
+            else:
+                hits = low.count(kw)
+            if hits > 0:
+                matched_kws += 1
+                # Từ khóa xuất hiện ít trang hơn (hiếm/đặc trưng hơn) có trọng số cao hơn
+                rarity = max(0.5, (total_pages - df[kw] + 1) / total_pages * 3.0)
+                score += min(hits, 5) * rarity
+        if matched_kws > 0:
+            # Ưu tiên trang có nhiều nội dung giải thích thay vì chỉ là trang mục lục 1 dòng
+            length_bonus = min(len(txt), 1200) / 1200.0 * 0.6
+            # Thưởng thêm nếu khớp nhiều từ khóa cùng lúc
+            coverage_bonus = (matched_kws / len(set(keywords))) * 2.0
+            scored.append((score + length_bonus + coverage_bonus, pnum, txt))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    top_hits = scored[:top_k]
+    if not top_hits:
+        return []
+
+    max_score = top_hits[0][0] or 1.0
+    results: list[dict[str, Any]] = []
+    for sc, pnum, txt in top_hits:
+        results.append(
+            {
+                "document_id": document_id,
+                "document_title": document_title,
+                "page_number": pnum,
+                "snippet": txt[:900],
+                "similarity_score": round(min(0.99, max(0.55, sc / max_score)), 3),
+                "raw_score": round(sc, 3),
+            }
+        )
+    return results

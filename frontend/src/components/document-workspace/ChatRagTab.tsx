@@ -100,37 +100,53 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
               )}
 
               <div
-                className={`max-w-[85%] rounded-2xl p-3.5 text-xs md:text-sm leading-relaxed ${
+                className={`rounded-2xl leading-6 ${
                   msg.sender === 'user'
-                    ? 'bg-primary text-white rounded-tr-xs shadow-xs'
-                    : 'bg-canvas border border-border-default text-text-primary rounded-tl-xs shadow-xs space-y-2.5'
+                    ? 'max-w-[82%] bg-primary text-white px-4 py-2.5 text-[13.5px] rounded-tr-xs shadow-xs'
+                    : 'max-w-[92%] bg-canvas/70 border border-border-default text-text-primary p-4 text-[13.5px] rounded-tl-xs space-y-3'
                 }`}
               >
-                <RichText content={msg.content} invert={msg.sender === 'user'} />
+                <RichText
+                  content={msg.content}
+                  invert={msg.sender === 'user'}
+                  className={msg.sender === 'assistant' ? 'text-[13.5px] leading-6' : 'text-[13.5px]'}
+                />
 
-                {/* Citations badges if present */}
-                {msg.citations && msg.citations.length > 0 && (
-                  <div className="pt-2 border-t border-border-subtle mt-2 space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted flex items-center gap-1">
-                      <Bookmark size={11} className="text-primary" />
-                      <span>Dẫn chứng từ tài liệu:</span>
+                {/* Deduplicated real page citations */}
+                {(() => {
+                  const uniqueCitations = (msg.citations || []).filter(
+                    (cite, idx, arr) =>
+                      Boolean(cite.pageNumber) &&
+                      arr.findIndex(
+                        (other) =>
+                          other.documentId === cite.documentId &&
+                          other.pageNumber === cite.pageNumber
+                      ) === idx
+                  );
+                  if (uniqueCitations.length === 0) return null;
+                  return (
+                    <div className="pt-2.5 border-t border-border-subtle mt-2 space-y-1.5">
+                      <div className="text-[11px] font-semibold text-text-muted flex items-center gap-1.5">
+                        <Bookmark size={12} className="text-primary" />
+                        <span>Nguồn trong tài liệu</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {uniqueCitations.map((cite) => (
+                          <button
+                            key={cite.id}
+                            type="button"
+                            onClick={() => cite.pageNumber && onJumpToPage(cite.pageNumber)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-md bg-surface text-primary border border-primary-200 hover:bg-primary hover:text-white transition-colors cursor-pointer"
+                            title={`Nhấn để mở Trang ${cite.pageNumber}: "${cite.snippet}"`}
+                          >
+                            <span>Trang {cite.pageNumber}</span>
+                            <ExternalLink size={10} />
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {msg.citations.map((cite) => (
-                        <button
-                          key={cite.id}
-                          type="button"
-                          onClick={() => cite.pageNumber && onJumpToPage(cite.pageNumber)}
-                          className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-surface text-primary border border-primary-200 hover:bg-primary hover:text-white transition-colors cursor-pointer shadow-xs"
-                          title={`Nhấn để mở Trang ${cite.pageNumber}: "${cite.snippet}"`}
-                        >
-                          <span>[Trang {cite.pageNumber || 1}]</span>
-                          <ExternalLink size={10} />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
 
               {msg.sender === 'user' && (

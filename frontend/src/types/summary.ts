@@ -10,6 +10,9 @@ export interface SummaryKeyConcept {
   /** Định nghĩa hoặc giải thích ngắn gọn */
   definition: string;
 
+  /** Phân tích chi tiết hơn (cơ chế, công thức, ưu nhược điểm...) */
+  details?: string;
+
   /** Số trang tham chiếu xuất hiện khái niệm */
   pageReference?: number;
 }

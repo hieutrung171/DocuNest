@@ -15,6 +15,15 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 1440
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.1-flash-lite"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str | None = None
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    google_redirect_uri: str = "http://localhost:8000/auth/google/callback"
+    frontend_url: str = "http://localhost:3000"
     upload_dir: Path = BACKEND_DIR / "uploads"
     chroma_db_dir: Path = BACKEND_DIR / "chroma_db"
 

@@ -85,7 +85,11 @@ export default function DocumentWorkspacePage({
 
   // Split pane resize state
   const [leftWidthPercent, setLeftWidthPercent] = useState(55);
+  const [isResizing, setIsResizing] = useState(false);
   const isResizingRef = useRef(false);
+  const latestPercentRef = useRef(55);
+  const rafIdRef = useRef<number | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
 
   // Real Backend States (ZERO mock data)
   const [document, setDocument] = useState<Document | null>(null);
@@ -207,31 +211,62 @@ export default function DocumentWorkspacePage({
     }
   };
 
-  // Split pane dragging handlers (Pointer + Keyboard + Double-click reset)
-  const handlePointerDown = () => {
+  // Split pane dragging handlers (60fps direct CSS var update + iframe drag shield)
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
     isResizingRef.current = true;
+    latestPercentRef.current = leftWidthPercent;
+    setIsResizing(true);
     window.document.body.style.cursor = 'col-resize';
+    window.document.body.style.userSelect = 'none';
   };
 
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       if (!isResizingRef.current) return;
-      const newPercent = (e.clientX / window.innerWidth) * 100;
-      if (newPercent >= 30 && newPercent <= 72) {
-        setLeftWidthPercent(newPercent);
-      }
+      const container = splitContainerRef.current;
+      if (!container) return;
+
+      const rect = container.getBoundingClientRect();
+      const rawPercent = ((e.clientX - rect.left) / rect.width) * 100;
+      const clamped = Math.min(75, Math.max(25, rawPercent));
+      latestPercentRef.current = clamped;
+
+      if (rafIdRef.current !== null) return;
+      rafIdRef.current = window.requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (splitContainerRef.current) {
+          splitContainerRef.current.style.setProperty(
+            '--left-pane',
+            `${latestPercentRef.current}%`
+          );
+        }
+      });
     };
+
     const handlePointerUp = () => {
-      if (isResizingRef.current) {
-        isResizingRef.current = false;
-        window.document.body.style.cursor = 'default';
+      if (!isResizingRef.current) return;
+      isResizingRef.current = false;
+      setIsResizing(false);
+      window.document.body.style.cursor = '';
+      window.document.body.style.userSelect = '';
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
       }
+      setLeftWidthPercent(latestPercentRef.current);
     };
+
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+      }
     };
   }, []);
 
@@ -553,12 +588,20 @@ export default function DocumentWorkspacePage({
 
       {/* Split-screen Body */}
       <div
+        ref={splitContainerRef}
         style={{ '--left-pane': `${leftWidthPercent}%` } as React.CSSProperties}
         className="flex-1 flex overflow-hidden relative"
       >
+        {/* Transparent drag shield so PDF iframe never swallows mouse events while dragging */}
+        {isResizing && (
+          <div className="fixed inset-0 z-50 cursor-col-resize select-none" />
+        )}
+
         {/* LEFT PANE: Document Viewer */}
         <div
           className={`h-full w-full overflow-hidden shrink-0 ${
+            isResizing ? 'pointer-events-none' : ''
+          } ${
             desktopLayout === 'viewer'
               ? 'md:w-full'
               : desktopLayout === 'ai'

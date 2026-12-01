@@ -36,6 +36,7 @@ interface HeaderProps {
   onSearchChange: (query: string) => void;
   onOpenMobileMenu?: () => void;
   onOpenCommandPalette?: () => void;
+  onBackToAllDocuments?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -45,6 +46,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSearchChange,
   onOpenMobileMenu,
   onOpenCommandPalette,
+  onBackToAllDocuments,
 }) => {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -89,7 +91,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenMobileMenu}
-            className="md:hidden btn-icon p-1.5 rounded-lg border border-border-default bg-surface text-text-primary hover:bg-canvas cursor-pointer shrink-0"
+            className="md:hidden inline-flex items-center justify-center p-1.5 rounded-lg border border-border-default bg-surface text-text-primary hover:bg-canvas cursor-pointer shrink-0 transition-colors"
             title="Mở menu điều hướng"
             aria-label="Mở menu điều hướng"
           >
@@ -98,13 +100,34 @@ export const Header: React.FC<HeaderProps> = ({
         )}
 
         <BookOpen size={16} className="text-primary shrink-0 hidden sm:block" />
-        <Link href="/" className="font-semibold text-text-primary hover:text-primary transition-colors">
-          Trang chủ
-        </Link>
-        <ChevronRight size={14} className="shrink-0 text-text-muted" />
-        <span className="truncate font-medium text-text-secondary">
-          {pageTitle || (activeSubject ? activeSubject.title : ROUTE_TITLES[pathname] || 'Tất cả tài liệu')}
-        </span>
+        {activeSubject ? (
+          <>
+            {onBackToAllDocuments ? (
+              <button
+                type="button"
+                onClick={onBackToAllDocuments}
+                className="font-medium text-text-muted hover:text-primary transition-colors cursor-pointer shrink-0"
+              >
+                Tất cả tài liệu
+              </button>
+            ) : (
+              <Link
+                href="/?tab=all"
+                className="font-medium text-text-muted hover:text-primary transition-colors shrink-0"
+              >
+                Tất cả tài liệu
+              </Link>
+            )}
+            <ChevronRight size={14} className="shrink-0 text-text-muted" />
+            <span className="truncate font-semibold text-text-primary">
+              {activeSubject.title}
+            </span>
+          </>
+        ) : (
+          <span className="truncate font-semibold text-text-primary">
+            {pageTitle || ROUTE_TITLES[pathname] || 'Trang chủ'}
+          </span>
+        )}
       </div>
 
       {/* 2. Center: The SINGLE Omnisearch Bar */}

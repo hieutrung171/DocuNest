@@ -32,6 +32,7 @@ export interface Subject {
   created_at: string;
 
   // Frontend helper & legacy aliases
+  total_documents?: number;
   colorHex?: string;
   creditHours?: number;
   userId?: string;

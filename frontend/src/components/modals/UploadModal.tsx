@@ -345,12 +345,12 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             {isUploading ? (
               <>
                 <Clock size={14} className="animate-spin" />
-                <span>Đang xử lý...</span>
+                <span>Đang tải lên...</span>
               </>
             ) : (
               <>
                 <UploadCloud size={14} />
-                <span>Bắt đầu phân tích AI</span>
+                <span>Tải file lên</span>
               </>
             )}
           </button>
