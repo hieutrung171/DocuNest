@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import hash_password, verify_password
-from app.models.ai_content import Flashcard, QuizQuestion
+from app.models.ai_content import ChatMessage, Flashcard, QuizQuestion, Summary
 from app.models.document import Document
 from app.models.subject import Subject
 from app.models.user import DEFAULT_USER_PREFERENCES, User
 from app.routers.dependencies import get_current_user
+from app.services.rag_service import delete_user_chunks
 from app.schemas.auth import UserResponse
 from app.schemas.user import (
     ChangePasswordRequest,
@@ -203,8 +204,44 @@ def export_my_data(
             .order_by(Document.created_at.desc())
         )
     )
+    summaries = list(
+        db.scalars(
+            select(Summary)
+            .where(Summary.user_id == current_user.id)
+            .order_by(Summary.created_at.desc())
+        )
+    )
+    quizzes = list(
+        db.scalars(
+            select(QuizQuestion)
+            .where(QuizQuestion.user_id == current_user.id)
+            .order_by(QuizQuestion.created_at.desc())
+        )
+    )
+    flashcards = list(
+        db.scalars(
+            select(Flashcard)
+            .where(Flashcard.user_id == current_user.id)
+            .order_by(Flashcard.created_at.desc())
+        )
+    )
+    chat_messages = list(
+        db.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.user_id == current_user.id)
+            .order_by(ChatMessage.created_at.asc())
+        )
+    )
     return {
         "exported_at": datetime.now(timezone.utc).isoformat(),
+        "stats": {
+            "subjects": len(subjects),
+            "documents": len(documents),
+            "summaries": len(summaries),
+            "quiz_questions": len(quizzes),
+            "flashcards": len(flashcards),
+            "chat_messages": len(chat_messages),
+        },
         "user": {
             "id": current_user.id,
             "name": current_user.name,
@@ -242,6 +279,58 @@ def export_my_data(
             }
             for d in documents
         ],
+        "summaries": [
+            {
+                "id": sm.id,
+                "document_id": sm.document_id,
+                "title": sm.title,
+                "short_overview": sm.short_overview,
+                "bullet_points": sm.bullet_points,
+                "key_concepts": sm.key_concepts,
+                "keywords": sm.keywords,
+                "created_at": sm.created_at.isoformat(),
+            }
+            for sm in summaries
+        ],
+        "quiz_questions": [
+            {
+                "id": q.id,
+                "document_id": q.document_id,
+                "subject_id": q.subject_id,
+                "question": q.question,
+                "options": q.options,
+                "explanation": q.explanation,
+                "difficulty": q.difficulty,
+                "tags": q.tags,
+                "created_at": q.created_at.isoformat(),
+            }
+            for q in quizzes
+        ],
+        "flashcards": [
+            {
+                "id": f.id,
+                "document_id": f.document_id,
+                "subject_id": f.subject_id,
+                "front_content": f.front_content,
+                "back_content": f.back_content,
+                "hint": f.hint,
+                "mastery_level": f.mastery_level,
+                "created_at": f.created_at.isoformat(),
+            }
+            for f in flashcards
+        ],
+        "chat_messages": [
+            {
+                "id": m.id,
+                "conversation_id": m.conversation_id,
+                "document_id": m.document_id,
+                "subject_id": m.subject_id,
+                "sender": m.sender,
+                "content": m.content,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in chat_messages
+        ],
     }
 
 
@@ -261,5 +350,6 @@ def delete_my_account(
     user_docs_dir = settings.upload_dir / "documents" / current_user.id
     if user_docs_dir.is_dir():
         shutil.rmtree(user_docs_dir, ignore_errors=True)
+    delete_user_chunks(current_user.id)
     db.delete(current_user)
     db.commit()

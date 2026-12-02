@@ -437,3 +437,132 @@ Hãy trình bày ngắn gọn nhưng đầy đủ theo cấu trúc sau (bỏ qua
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Lỗi khi gọi Gemini phân tích chuyên sâu: {exc}",
         ) from exc
+
+
+def generate_mock_exam(
+    subject_title: str,
+    documents_context: list[tuple[str, str, str]],
+    easy_count: int,
+    medium_count: int,
+    hard_count: int,
+    preferences: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Sinh đề thi thử theo đúng cơ cấu độ khó (easy/medium/hard) dựa trên toàn bộ tài liệu của môn học.
+    documents_context: list[(document_id, document_title, extracted_text)]
+    """
+    lang = _language_label(preferences)
+    total = easy_count + medium_count + hard_count
+    if total <= 0:
+        return []
+
+    # Chia đều ngân sách ~24,000 ký tự cho tất cả tài liệu của môn học
+    budget_per_doc = max(3000, 24000 // max(1, len(documents_context)))
+    doc_blocks: list[str] = []
+    title_to_doc: dict[str, tuple[str, str]] = {}
+    for doc_id, doc_title, raw_text in documents_context:
+        sampled = _sample_document_text(raw_text, max_chars=budget_per_doc)
+        doc_blocks.append(f"=== TÀI LIỆU: {doc_title} ===\n{sampled}")
+        title_to_doc[doc_title.strip().lower()] = (doc_id, doc_title)
+
+    combined_context = "\n\n".join(doc_blocks)
+    default_doc_id, default_doc_title = documents_context[0][0], documents_context[0][1]
+
+    prompt = f"""Bạn là giảng viên đại học đang ra đề thi kết thúc học phần cho môn "{subject_title}".
+Hãy tạo ĐÚNG {total} câu hỏi trắc nghiệm khách quan (mỗi câu gồm 4 đáp án A, B, C, D và chỉ có ĐÚNG 1 đáp án đúng) bằng ngôn ngữ {lang}, bám sát nội dung các tài liệu bài giảng bên dưới.
+
+PHÂN BỔ ĐỘ KHÓ BẮT BUỘC:
+- Đúng {easy_count} câu mức độ "easy" (Nhận biết: định nghĩa, khái niệm cơ bản, thuật ngữ).
+- Đúng {medium_count} câu mức độ "medium" (Thông hiểu & Vận dụng: so sánh, phân tích tính chất, độ phức tạp, ưu/nhược điểm).
+- Đúng {hard_count} câu mức độ "hard" (Vận dụng cao: bài tập tình huống, suy luận nhiều bước, các trường hợp biên dễ nhầm lẫn).
+
+YÊU CẦU CHẤT LƯỢNG:
+- Phủ đều kiến thức từ các tài liệu được cung cấp, KHÔNG lặp ý giữa các câu hỏi.
+- Công thức toán (nếu có) bọc gọn trong `$...$`.
+- Giải thích ngắn gọn, rõ ràng vì sao đáp án đúng và các phương án nhiễu sai.
+- Trả về DUY NHẤT một mảng JSON hợp lệ theo cấu trúc:
+[
+  {{
+    "question": "Nội dung câu hỏi?",
+    "options": [
+      {{"id": "a", "text": "Đáp án A", "isCorrect": false}},
+      {{"id": "b", "text": "Đáp án B", "isCorrect": true}},
+      {{"id": "c", "text": "Đáp án C", "isCorrect": false}},
+      {{"id": "d", "text": "Đáp án D", "isCorrect": false}}
+    ],
+    "explanation": "Giải thích chi tiết dựa trên tài liệu bài giảng.",
+    "difficulty": "easy",
+    "documentTitle": "Tên tài liệu nguồn tương ứng",
+    "referenceSnippet": "Trích đoạn ngắn làm căn cứ",
+    "tags": ["Chủ đề"]
+  }}
+]
+
+=== TÀI LIỆU MÔN HỌC: {subject_title} ===
+{combined_context}
+"""
+    try:
+        raw_text, _ = _call_gemini_with_fallback(prompt, expect_json=True)
+        parsed = _extract_json_block(raw_text)
+        if not isinstance(parsed, list):
+            raise ValueError("Phản hồi không phải danh sách câu hỏi đề thi")
+
+        cleaned: list[dict[str, Any]] = []
+        for idx, item in enumerate(parsed[:total]):
+            if not isinstance(item, dict) or not item.get("question"):
+                continue
+            raw_opts = item.get("options") or []
+            opts = [
+                {
+                    "id": str(o.get("id") or chr(97 + i)),
+                    "text": str(o.get("text") or "").strip(),
+                    "isCorrect": bool(o.get("isCorrect", False)),
+                }
+                for i, o in enumerate(raw_opts)
+                if isinstance(o, dict) and str(o.get("text") or "").strip()
+            ]
+            if len(opts) < 2:
+                continue
+            # Đảm bảo mỗi câu có đúng 1 đáp án đúng
+            correct_indices = [i for i, o in enumerate(opts) if o["isCorrect"]]
+            if not correct_indices:
+                opts[0]["isCorrect"] = True
+            elif len(correct_indices) > 1:
+                keep = correct_indices[0]
+                for i, o in enumerate(opts):
+                    o["isCorrect"] = i == keep
+
+            diff = str(item.get("difficulty") or "medium").lower().strip()
+            if diff not in ("easy", "medium", "hard"):
+                diff = "medium"
+
+            raw_doc_title = str(item.get("documentTitle") or "").strip()
+            matched_doc = title_to_doc.get(raw_doc_title.lower())
+            if not matched_doc and raw_doc_title:
+                for key_lower, pair in title_to_doc.items():
+                    if raw_doc_title.lower() in key_lower or key_lower in raw_doc_title.lower():
+                        matched_doc = pair
+                        break
+            doc_id, doc_title = matched_doc or (default_doc_id, default_doc_title)
+
+            cleaned.append(
+                {
+                    "id": f"exam_q_{idx + 1}",
+                    "document_id": doc_id,
+                    "document_title": doc_title,
+                    "question": str(item["question"]).strip(),
+                    "options": opts[:4],
+                    "explanation": str(item.get("explanation") or "").strip(),
+                    "difficulty": diff,
+                    "reference_snippet": item.get("referenceSnippet"),
+                    "tags": [str(t) for t in (item.get("tags") or [])][:4],
+                }
+            )
+        return cleaned
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Lỗi khi gọi Gemini sinh đề thi thử: {exc}",
+        ) from exc

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   HelpCircle,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   Layers
 } from 'lucide-react';
 import type { QuizQuestion, QuizDifficulty } from '@/types';
+import { useAuth } from '@/context/AuthContext';
 import { QuizSkeleton } from './WorkspaceSkeletons';
 
 interface QuizTabProps {
@@ -25,10 +26,18 @@ export const QuizTab: React.FC<QuizTabProps> = ({
   onGenerateQuiz,
   onJumpToPage,
 }) => {
+  const { user } = useAuth();
+  const preferredCount = user?.preferences?.default_quiz_count || 10;
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
-  const [questionCount, setQuestionCount] = useState<number>(5);
+  const [questionCount, setQuestionCount] = useState<number>(preferredCount);
   const [difficulty, setDifficulty] = useState<QuizDifficulty>('medium');
+
+  useEffect(() => {
+    if (user?.preferences?.default_quiz_count) {
+      setQuestionCount(user.preferences.default_quiz_count);
+    }
+  }, [user?.preferences?.default_quiz_count]);
 
   if (isLoading) {
     return <QuizSkeleton />;
@@ -51,8 +60,8 @@ export const QuizTab: React.FC<QuizTabProps> = ({
         <div className="w-full max-w-xs space-y-4 text-left p-4 bg-canvas border border-border-default rounded-xl mb-4">
           <div className="form-input-group">
             <label className="form-label">Số lượng câu hỏi</label>
-            <div className="grid grid-cols-3 gap-2">
-              {[5, 10, 15].map((cnt) => (
+            <div className="grid grid-cols-4 gap-2">
+              {[5, 10, 15, 20].map((cnt) => (
                 <button
                   key={cnt}
                   type="button"

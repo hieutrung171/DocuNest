@@ -62,6 +62,7 @@ export default function SettingsPage() {
   const { user, isLoading: isAuthLoading, updateUserState, logout } = useAuth();
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -192,7 +193,7 @@ export default function SettingsPage() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setToast({ type: 'success', message: 'Đã xuất tệp sao lưu dữ liệu học tập.' });
+      setToast({ type: 'success', message: 'Đã xuất tệp sao lưu toàn bộ dữ liệu học tập.' });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Không thể xuất dữ liệu.';
       setToast({ type: 'error', message: msg });
@@ -237,8 +238,8 @@ export default function SettingsPage() {
 
   if (isAuthLoading || !user) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
-        <div className="w-5 h-5 border-2 border-[#0D9488] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-canvas flex items-center justify-center">
+        <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -248,6 +249,8 @@ export default function SettingsPage() {
       <Sidebar
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        isMobileOpen={isMobileMenuOpen}
+        onCloseMobile={() => setIsMobileMenuOpen(false)}
         subjects={subjects}
       />
 
@@ -256,28 +259,29 @@ export default function SettingsPage() {
           pageTitle="Cài đặt"
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
         {/* Floating Toast */}
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
             <div
-              className={`flex items-center gap-2.5 px-4 py-3 rounded-lg border text-xs font-medium shadow-md bg-white ${
+              className={`flex items-center gap-2.5 px-4 py-3 rounded-lg border text-xs font-medium shadow-md bg-surface ${
                 toast.type === 'success'
-                  ? 'border-emerald-200 text-emerald-700'
-                  : 'border-red-200 text-red-600'
+                  ? 'border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                  : 'border-rose-500/30 text-rose-600 dark:text-rose-400'
               }`}
             >
               {toast.type === 'success' ? (
-                <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+                <CheckCircle2 size={15} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <AlertCircle size={15} className="shrink-0 text-red-500" />
+                <AlertCircle size={15} className="shrink-0 text-rose-500" />
               )}
               <span>{toast.message}</span>
               <button
                 type="button"
                 onClick={() => setToast(null)}
-                className="ml-2 text-neutral-400 hover:text-neutral-600 cursor-pointer"
+                className="ml-2 text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X size={13} />
               </button>
@@ -289,18 +293,18 @@ export default function SettingsPage() {
           <main className="dms-main-view">
             <div className="max-w-3xl mx-auto w-full py-2 space-y-6 pb-16 shrink-0">
               {/* Page Heading */}
-              <div className="flex items-start justify-between gap-4 border-b border-neutral-200/80 pb-5">
+              <div className="flex items-start justify-between gap-4 border-b border-border-subtle pb-5">
                 <div>
-                  <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
+                  <h1 className="text-xl font-semibold tracking-tight text-text-primary">
                     Cài đặt tài khoản
                   </h1>
-                  <p className="text-xs text-neutral-500 mt-1">
+                  <p className="text-xs text-text-muted mt-1">
                     Quản lý bảo mật mật khẩu, tùy chọn trợ lý AI và dữ liệu cá nhân.
                   </p>
                 </div>
                 <Link
                   href="/profile"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-neutral-200 bg-white text-xs font-medium text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300 transition-colors shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default bg-surface text-xs font-medium text-text-primary hover:bg-surface-hover transition-colors shrink-0"
                 >
                   <UserIcon size={14} />
                   <span>Hồ sơ cá nhân</span>
@@ -311,348 +315,358 @@ export default function SettingsPage() {
               <nav className="flex flex-wrap items-center gap-2">
                 <a
                   href="#security"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-neutral-700 bg-white border border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-text-primary bg-surface border border-border-default hover:bg-surface-hover transition-colors"
                 >
-                  <Shield size={13} className="text-neutral-500" />
-                  <span>Bảo mật & Mật khẩu</span>
+                  <Shield size={13} className="text-text-muted" />
+                  <span>Bảo mật &amp; Mật khẩu</span>
                 </a>
                 <a
                   href="#preferences"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-neutral-700 bg-white border border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-text-primary bg-surface border border-border-default hover:bg-surface-hover transition-colors"
                 >
-                  <Sparkles size={13} className="text-neutral-500" />
-                  <span>Tùy chọn học tập & AI</span>
+                  <Sparkles size={13} className="text-text-muted" />
+                  <span>Tùy chọn học tập &amp; AI</span>
                 </a>
                 <a
                   href="#danger-zone"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-red-600 bg-white border border-red-200/80 hover:bg-red-50/60 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-rose-600 dark:text-rose-400 bg-surface border border-rose-500/30 hover:bg-rose-500/10 transition-colors"
                 >
                   <AlertTriangle size={13} />
-                  <span>Dữ liệu & Vùng nguy hiểm</span>
+                  <span>Dữ liệu &amp; Vùng nguy hiểm</span>
                 </a>
               </nav>
 
-            {/* =================================================================
-                SECTION 1: BẢO MẬT & MẬT KHẨU
-               ================================================================= */}
-            <section
-              id="security"
-              className="bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-200/80 scroll-mt-6"
-            >
-              <div className="p-6 pb-4">
-                <div className="flex items-center gap-2">
-                  <Shield size={16} className="text-[#0D9488]" />
-                  <h2 className="text-sm font-semibold text-neutral-900">
-                    Bảo mật & Mật khẩu
-                  </h2>
-                </div>
-                <p className="text-xs text-neutral-500 mt-1">
-                  Cập nhật mật khẩu định kỳ để giữ an toàn cho tài liệu học tập của bạn.
-                </p>
-              </div>
-
-              <form onSubmit={handleChangePassword}>
-                <div className="p-6 space-y-4">
-                  {passwordError && (
-                    <div className="p-3 rounded-md bg-red-50 border border-red-200/80 text-xs text-red-600 flex items-center gap-2">
-                      <AlertCircle size={14} className="shrink-0" />
-                      <span>{passwordError}</span>
+              {/* =================================================================
+                  SECTION 1: BẢO MẬT & MẬT KHẨU
+                 ================================================================= */}
+              <section
+                id="security"
+                className="bg-surface border border-border-default rounded-xl divide-y divide-border-subtle scroll-mt-6"
+              >
+                <div className="p-6 pb-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Shield size={16} className="text-primary" />
+                      <h2 className="text-sm font-semibold text-text-primary">
+                        Bảo mật &amp; Mật khẩu
+                      </h2>
                     </div>
-                  )}
-
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                      Mật khẩu hiện tại
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showCurrentPw ? 'text' : 'password'}
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        placeholder="Nhập mật khẩu hiện tại"
-                        className="h-10 w-full pl-3 pr-10 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowCurrentPw(!showCurrentPw)}
-                        tabIndex={-1}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 cursor-pointer"
-                      >
-                        {showCurrentPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                      </button>
-                    </div>
+                    <Link
+                      href="/forgot-password"
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Quên mật khẩu?
+                    </Link>
                   </div>
+                  <p className="text-xs text-text-muted mt-1">
+                    Cập nhật mật khẩu định kỳ để giữ an toàn cho tài liệu học tập của bạn. (Nếu bạn đăng nhập bằng Google và chưa có mật khẩu, hãy chọn &ldquo;Quên mật khẩu?&rdquo; để đặt mật khẩu mới.)
+                  </p>
+                </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <form onSubmit={handleChangePassword}>
+                  <div className="p-6 space-y-4">
+                    {passwordError && (
+                      <div className="p-3 rounded-md bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                        <AlertCircle size={14} className="shrink-0" />
+                        <span>{passwordError}</span>
+                      </div>
+                    )}
+
                     <div>
-                      <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                        Mật khẩu mới
+                      <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                        Mật khẩu hiện tại
                       </label>
                       <div className="relative">
                         <input
-                          type={showNewPw ? 'text' : 'password'}
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Tối thiểu 6 ký tự"
-                          className="h-10 w-full pl-3 pr-10 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
+                          type={showCurrentPw ? 'text' : 'password'}
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          placeholder="Nhập mật khẩu hiện tại"
+                          className="h-10 w-full pl-3 pr-10 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
                         />
                         <button
                           type="button"
-                          onClick={() => setShowNewPw(!showNewPw)}
+                          onClick={() => setShowCurrentPw(!showCurrentPw)}
                           tabIndex={-1}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 cursor-pointer"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
                         >
-                          {showNewPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                          {showCurrentPw ? <EyeOff size={15} /> : <Eye size={15} />}
                         </button>
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                        Xác nhận mật khẩu mới
-                      </label>
-                      <input
-                        type={showNewPw ? 'text' : 'password'}
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Nhập lại mật khẩu mới"
-                        className="h-10 w-full px-3 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="px-6 py-3.5 bg-neutral-50/60 border-t border-neutral-200/80 flex items-center justify-end rounded-b-lg">
-                  <button
-                    type="submit"
-                    disabled={
-                      isChangingPassword ||
-                      !currentPassword ||
-                      !newPassword ||
-                      !confirmPassword
-                    }
-                    className="h-9 px-4 rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-medium transition-colors inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {isChangingPassword && (
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    )}
-                    <span>{isChangingPassword ? 'Đang cập nhật...' : 'Đổi mật khẩu'}</span>
-                  </button>
-                </div>
-              </form>
-            </section>
-
-            {/* =================================================================
-                SECTION 2: TÙY CHỌN HỌC TẬP & AI (PREFERENCES)
-               ================================================================= */}
-            <section
-              id="preferences"
-              className="bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-200/80 scroll-mt-6"
-            >
-              <div className="p-6 pb-4">
-                <div className="flex items-center gap-2">
-                  <Sparkles size={16} className="text-[#0D9488]" />
-                  <h2 className="text-sm font-semibold text-neutral-900">
-                    Tùy chọn học tập & AI
-                  </h2>
-                </div>
-                <p className="text-xs text-neutral-500 mt-1">
-                  Cá nhân hóa cách trợ lý AI tóm tắt tài liệu, tạo câu hỏi trắc nghiệm và phản hồi.
-                </p>
-              </div>
-
-              <form onSubmit={handleSavePreferences}>
-                <div className="p-6 space-y-6">
-                  {/* AI Language */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-neutral-800">
-                        Ngôn ngữ phản hồi mặc định của AI
-                      </label>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">
-                        Áp dụng cho tóm tắt tài liệu, tạo quiz và hỏi đáp RAG.
-                      </p>
-                    </div>
-                    <div className="inline-flex rounded-md border border-neutral-200 p-0.5 bg-neutral-50 self-start">
-                      <button
-                        type="button"
-                        onClick={() => setPrefs((p) => ({ ...p, ai_language: 'vi' }))}
-                        className={`px-3 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer ${
-                          prefs.ai_language === 'vi'
-                            ? 'bg-white text-neutral-900 shadow-2xs border border-neutral-200/70'
-                            : 'text-neutral-500 hover:text-neutral-800'
-                        }`}
-                      >
-                        Tiếng Việt
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPrefs((p) => ({ ...p, ai_language: 'en' }))}
-                        className={`px-3 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer ${
-                          prefs.ai_language === 'en'
-                            ? 'bg-white text-neutral-900 shadow-2xs border border-neutral-200/70'
-                            : 'text-neutral-500 hover:text-neutral-800'
-                        }`}
-                      >
-                        Tiếng Anh
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Summary Detail Level */}
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-neutral-800">
-                        Mức độ chi tiết khi tóm tắt tài liệu
-                      </label>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">
-                        Chọn độ sâu kiến thức bạn muốn khi AI phân tích bài giảng.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {SUMMARY_DETAIL_OPTIONS.map((opt) => {
-                        const active = prefs.summary_detail === opt.value;
-                        return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                          Mật khẩu mới
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showNewPw ? 'text' : 'password'}
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="Tối thiểu 6 ký tự"
+                            className="h-10 w-full pl-3 pr-10 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+                          />
                           <button
-                            key={opt.value}
                             type="button"
-                            onClick={() =>
-                              setPrefs((p) => ({ ...p, summary_detail: opt.value }))
-                            }
-                            className={`text-left p-3 rounded-md border transition-colors cursor-pointer ${
-                              active
-                                ? 'border-[#0D9488] bg-[#0D9488]/[0.04] ring-1 ring-[#0D9488]'
-                                : 'border-neutral-200 bg-white hover:border-neutral-300'
-                            }`}
+                            onClick={() => setShowNewPw(!showNewPw)}
+                            tabIndex={-1}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
                           >
-                            <div className="text-xs font-semibold text-neutral-900">
-                              {opt.label}
-                            </div>
-                            <p className="text-[11px] text-neutral-500 mt-1 leading-relaxed">
-                              {opt.desc}
-                            </p>
+                            {showNewPw ? <EyeOff size={15} /> : <Eye size={15} />}
                           </button>
-                        );
-                      })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                          Xác nhận mật khẩu mới
+                        </label>
+                        <input
+                          type={showNewPw ? 'text' : 'password'}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Nhập lại mật khẩu mới"
+                          className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+                        />
+                      </div>
                     </div>
                   </div>
 
-                  {/* Default Quiz Count */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-neutral-800">
-                        Số lượng câu hỏi mặc định khi tạo Quiz
-                      </label>
-                      <p className="text-[11px] text-neutral-500 mt-0.5">
-                        Số câu trắc nghiệm gợi ý cho mỗi lần tạo đề ôn tập.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {QUIZ_COUNT_OPTIONS.map((count) => {
-                        const active = prefs.default_quiz_count === count;
-                        return (
-                          <button
-                            key={count}
-                            type="button"
-                            onClick={() =>
-                              setPrefs((p) => ({ ...p, default_quiz_count: count }))
-                            }
-                            className={`h-8 px-3 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
-                              active
-                                ? 'border-[#0D9488] bg-[#0D9488] text-white'
-                                : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
-                            }`}
-                          >
-                            {count} câu
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <div className="px-6 py-3.5 bg-canvas/60 border-t border-border-subtle flex items-center justify-end rounded-b-xl">
+                    <button
+                      type="submit"
+                      disabled={
+                        isChangingPassword ||
+                        !currentPassword ||
+                        !newPassword ||
+                        !confirmPassword
+                      }
+                      className="btn btn-primary h-9 px-4 text-xs font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {isChangingPassword && (
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      )}
+                      <span>{isChangingPassword ? 'Đang cập nhật...' : 'Đổi mật khẩu'}</span>
+                    </button>
                   </div>
-                </div>
+                </form>
+              </section>
 
-                <div className="px-6 py-3.5 bg-neutral-50/60 border-t border-neutral-200/80 flex items-center justify-end rounded-b-lg">
-                  <button
-                    type="submit"
-                    disabled={isSavingPrefs || !prefsChanged}
-                    className="h-9 px-4 rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-medium transition-colors inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {isSavingPrefs && (
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    )}
-                    <span>{isSavingPrefs ? 'Đang lưu...' : 'Lưu tùy chọn'}</span>
-                  </button>
-                </div>
-              </form>
-            </section>
-
-            {/* =================================================================
-                SECTION 3: QUẢN LÝ DỮ LIỆU & VÙNG NGUY HIỂM
-               ================================================================= */}
-            <section
-              id="danger-zone"
-              className="bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-200/80 scroll-mt-6"
-            >
-              <div className="p-6 pb-4">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle size={16} className="text-red-500" />
-                  <h2 className="text-sm font-semibold text-neutral-900">
-                    Quản lý dữ liệu & Vùng nguy hiểm
-                  </h2>
-                </div>
-                <p className="text-xs text-neutral-500 mt-1">
-                  Sao lưu toàn bộ dữ liệu học tập của bạn hoặc xóa tài khoản vĩnh viễn.
-                </p>
-              </div>
-
-              {/* Export Data */}
-              <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-xs font-semibold text-neutral-900">
-                    Xuất dữ liệu học tập (JSON)
-                  </h3>
-                  <p className="text-[11px] text-neutral-500 mt-0.5">
-                    Tải xuống bản sao hồ sơ, tùy chọn AI và toàn bộ danh sách môn học của bạn.
+              {/* =================================================================
+                  SECTION 2: TÙY CHỌN HỌC TẬP & AI (PREFERENCES)
+                 ================================================================= */}
+              <section
+                id="preferences"
+                className="bg-surface border border-border-default rounded-xl divide-y divide-border-subtle scroll-mt-6"
+              >
+                <div className="p-6 pb-4">
+                  <div className="flex items-center gap-2">
+                    <Sparkles size={16} className="text-primary" />
+                    <h2 className="text-sm font-semibold text-text-primary">
+                      Tùy chọn học tập &amp; AI
+                    </h2>
+                  </div>
+                  <p className="text-xs text-text-muted mt-1">
+                    Cá nhân hóa cách trợ lý AI tóm tắt tài liệu, tạo câu hỏi trắc nghiệm, đề thi thử và hỏi đáp RAG.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleExportData}
-                  disabled={isExporting}
-                  className="h-9 px-3.5 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 hover:border-neutral-300 text-xs font-medium text-neutral-700 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                >
-                  {isExporting ? (
-                    <div className="w-3.5 h-3.5 border-2 border-neutral-400 border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Download size={14} />
-                  )}
-                  <span>{isExporting ? 'Đang xuất...' : 'Xuất dữ liệu'}</span>
-                </button>
-              </div>
 
-              {/* Delete Account */}
-              <div className="p-6 bg-red-50/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-b-lg">
-                <div>
-                  <h3 className="text-xs font-semibold text-red-700">Xóa tài khoản</h3>
-                  <p className="text-[11px] text-neutral-600 mt-0.5">
-                    Xóa vĩnh viễn tài khoản và toàn bộ môn học liên quan khỏi hệ thống. Hành động này không thể hoàn tác.
+                <form onSubmit={handleSavePreferences}>
+                  <div className="p-6 space-y-6">
+                    {/* AI Language */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-text-primary">
+                          Ngôn ngữ phản hồi mặc định của AI
+                        </label>
+                        <p className="text-[11px] text-text-muted mt-0.5">
+                          Áp dụng cho tóm tắt tài liệu, tạo quiz, đề thi thử và hỏi đáp RAG.
+                        </p>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-border-default p-0.5 bg-canvas self-start">
+                        <button
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, ai_language: 'vi' }))}
+                          className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                            prefs.ai_language === 'vi'
+                              ? 'bg-surface text-text-primary shadow-2xs border border-border-subtle'
+                              : 'text-text-muted hover:text-text-primary'
+                          }`}
+                        >
+                          Tiếng Việt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, ai_language: 'en' }))}
+                          className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                            prefs.ai_language === 'en'
+                              ? 'bg-surface text-text-primary shadow-2xs border border-border-subtle'
+                              : 'text-text-muted hover:text-text-primary'
+                          }`}
+                        >
+                          Tiếng Anh
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Summary Detail Level */}
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-text-primary">
+                          Mức độ chi tiết khi tóm tắt tài liệu
+                        </label>
+                        <p className="text-[11px] text-text-muted mt-0.5">
+                          Chọn độ sâu kiến thức bạn muốn khi AI phân tích bài giảng.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {SUMMARY_DETAIL_OPTIONS.map((opt) => {
+                          const active = prefs.summary_detail === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() =>
+                                setPrefs((p) => ({ ...p, summary_detail: opt.value }))
+                              }
+                              className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-primary bg-primary-subtle/50 ring-1 ring-primary'
+                                  : 'border-border-default bg-canvas hover:bg-surface-hover'
+                              }`}
+                            >
+                              <div className="text-xs font-semibold text-text-primary">
+                                {opt.label}
+                              </div>
+                              <p className="text-[11px] text-text-muted mt-1 leading-relaxed">
+                                {opt.desc}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Default Quiz Count */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-text-primary">
+                          Số lượng câu hỏi mặc định khi tạo Quiz &amp; Thi thử
+                        </label>
+                        <p className="text-[11px] text-text-muted mt-0.5">
+                          Tự động điền sẵn số câu hỏi gợi ý trong tab Quiz tài liệu và phòng Thi thử.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {QUIZ_COUNT_OPTIONS.map((count) => {
+                          const active = prefs.default_quiz_count === count;
+                          return (
+                            <button
+                              key={count}
+                              type="button"
+                              onClick={() =>
+                                setPrefs((p) => ({ ...p, default_quiz_count: count }))
+                              }
+                              className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-primary bg-primary text-white'
+                                  : 'border-border-default bg-canvas text-text-secondary hover:text-text-primary'
+                              }`}
+                            >
+                              {count} câu
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="px-6 py-3.5 bg-canvas/60 border-t border-border-subtle flex items-center justify-end rounded-b-xl">
+                    <button
+                      type="submit"
+                      disabled={isSavingPrefs || !prefsChanged}
+                      className="btn btn-primary h-9 px-4 text-xs font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {isSavingPrefs && (
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      )}
+                      <span>{isSavingPrefs ? 'Đang lưu...' : 'Lưu tùy chọn'}</span>
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              {/* =================================================================
+                  SECTION 3: QUẢN LÝ DỮ LIỆU & VÙNG NGUY HIỂM
+                 ================================================================= */}
+              <section
+                id="danger-zone"
+                className="bg-surface border border-border-default rounded-xl divide-y divide-border-subtle scroll-mt-6"
+              >
+                <div className="p-6 pb-4">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle size={16} className="text-rose-500" />
+                    <h2 className="text-sm font-semibold text-text-primary">
+                      Quản lý dữ liệu &amp; Vùng nguy hiểm
+                    </h2>
+                  </div>
+                  <p className="text-xs text-text-muted mt-1">
+                    Sao lưu toàn bộ dữ liệu học tập của bạn hoặc xóa tài khoản vĩnh viễn.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeleteEmailConfirm('');
-                    setDeletePassword('');
-                    setDeleteError(null);
-                    setIsDeleteModalOpen(true);
-                  }}
-                  className="h-9 px-3.5 rounded-md border border-red-200 bg-white hover:bg-red-600 hover:text-white hover:border-red-600 text-xs font-medium text-red-600 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                >
-                  <Trash2 size={14} />
-                  <span>Xóa tài khoản</span>
-                </button>
-              </div>
-            </section>
+
+                {/* Export Data */}
+                <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-xs font-semibold text-text-primary">
+                      Xuất dữ liệu học tập (JSON)
+                    </h3>
+                    <p className="text-[11px] text-text-muted mt-0.5">
+                      Tải xuống bản sao đầy đủ gồm hồ sơ, tùy chọn AI, môn học, tài liệu, bản tóm tắt, câu hỏi Quiz, Flashcard và lịch sử hỏi đáp.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportData}
+                    disabled={isExporting}
+                    className="btn btn-secondary h-9 px-3.5 text-xs font-medium inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {isExporting ? (
+                      <div className="w-3.5 h-3.5 border-2 border-text-muted border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <Download size={14} />
+                    )}
+                    <span>{isExporting ? 'Đang xuất...' : 'Xuất dữ liệu'}</span>
+                  </button>
+                </div>
+
+                {/* Delete Account */}
+                <div className="p-6 bg-rose-500/[0.04] flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-b-xl">
+                  <div>
+                    <h3 className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                      Xóa tài khoản
+                    </h3>
+                    <p className="text-[11px] text-text-secondary mt-0.5">
+                      Xóa vĩnh viễn tài khoản, toàn bộ môn học, tài liệu tải lên và dữ liệu AI khỏi hệ thống. Hành động này không thể hoàn tác.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteEmailConfirm('');
+                      setDeletePassword('');
+                      setDeleteError(null);
+                      setIsDeleteModalOpen(true);
+                    }}
+                    className="h-9 px-3.5 rounded-lg border border-rose-500/40 bg-surface hover:bg-rose-600 hover:text-white hover:border-rose-600 text-xs font-medium text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Trash2 size={14} />
+                    <span>Xóa tài khoản</span>
+                  </button>
+                </div>
+              </section>
             </div>
           </main>
         </div>
@@ -661,15 +675,15 @@ export default function SettingsPage() {
       {/* Delete Account Confirmation Modal */}
       {isDeleteModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={() => !isDeletingAccount && setIsDeleteModalOpen(false)}
         >
           <div
-            className="w-full max-w-md bg-white border border-neutral-200 rounded-lg shadow-xl overflow-hidden"
+            className="w-full max-w-md bg-surface border border-border-default rounded-xl shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-red-600">
+            <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between">
+              <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
                 <AlertTriangle size={16} />
                 <h3 className="text-sm font-semibold">Xác nhận xóa tài khoản</h3>
               </div>
@@ -677,7 +691,7 @@ export default function SettingsPage() {
                 type="button"
                 disabled={isDeletingAccount}
                 onClick={() => setIsDeleteModalOpen(false)}
-                className="text-neutral-400 hover:text-neutral-600 cursor-pointer"
+                className="text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -685,20 +699,20 @@ export default function SettingsPage() {
 
             <form onSubmit={handleDeleteAccount}>
               <div className="p-5 space-y-4">
-                <p className="text-xs text-neutral-600 leading-relaxed">
+                <p className="text-xs text-text-secondary leading-relaxed">
                   Tất cả dữ liệu của tài khoản{' '}
-                  <strong className="font-semibold text-neutral-900">{user.email}</strong>{' '}
-                  (bao gồm toàn bộ môn học) sẽ bị xóa vĩnh viễn và không thể khôi phục.
+                  <strong className="font-semibold text-text-primary">{user.email}</strong>{' '}
+                  (bao gồm toàn bộ môn học, tài liệu, bản tóm tắt, Quiz và lịch sử hỏi đáp) sẽ bị xóa vĩnh viễn và không thể khôi phục.
                 </p>
 
                 {deleteError && (
-                  <div className="p-3 rounded-md bg-red-50 border border-red-200/80 text-xs text-red-600">
+                  <div className="p-3 rounded-md bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400">
                     {deleteError}
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-neutral-700 mb-1.5">
+                  <label className="block text-xs font-medium text-text-secondary mb-1.5">
                     Nhập lại email của bạn để xác nhận
                   </label>
                   <input
@@ -706,13 +720,13 @@ export default function SettingsPage() {
                     value={deleteEmailConfirm}
                     onChange={(e) => setDeleteEmailConfirm(e.target.value)}
                     placeholder={user.email}
-                    className="h-10 w-full px-3 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
+                    className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
                     autoFocus
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-neutral-700 mb-1.5">
+                  <label className="block text-xs font-medium text-text-secondary mb-1.5">
                     Nhập mật khẩu hiện tại
                   </label>
                   <input
@@ -720,24 +734,24 @@ export default function SettingsPage() {
                     value={deletePassword}
                     onChange={(e) => setDeletePassword(e.target.value)}
                     placeholder="••••••••"
-                    className="h-10 w-full px-3 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
+                    className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
                   />
                 </div>
               </div>
 
-              <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-200 flex items-center justify-end gap-2">
+              <div className="px-5 py-3.5 bg-canvas border-t border-border-subtle flex items-center justify-end gap-2">
                 <button
                   type="button"
                   disabled={isDeletingAccount}
                   onClick={() => setIsDeleteModalOpen(false)}
-                  className="h-9 px-3.5 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 cursor-pointer disabled:opacity-50"
+                  className="btn btn-secondary h-9 px-3.5 text-xs font-medium cursor-pointer disabled:opacity-50"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={isDeletingAccount || !deleteEmailConfirm || !deletePassword}
-                  className="h-9 px-4 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {isDeletingAccount && (
                     <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />

@@ -796,4 +796,84 @@ export const aiApi = {
       method: 'DELETE',
     });
   },
+
+  async generateMockExam(payload: {
+    subjectId: string;
+    easyCount: number;
+    mediumCount: number;
+    hardCount: number;
+    durationMinutes: number;
+  }): Promise<{
+    examId: string;
+    subjectId: string;
+    subjectTitle: string;
+    durationMinutes: number;
+    totalQuestions: number;
+    easyCount: number;
+    mediumCount: number;
+    hardCount: number;
+    questions: {
+      id: string;
+      documentId: string;
+      documentTitle: string;
+      question: string;
+      options: { id: string; text: string; isCorrect: boolean }[];
+      explanation: string;
+      difficulty: 'easy' | 'medium' | 'hard';
+      referenceSnippet?: string;
+      tags: string[];
+    }[];
+  }> {
+    const raw = await apiFetch<{
+      exam_id: string;
+      subject_id: string;
+      subject_title: string;
+      duration_minutes: number;
+      total_questions: number;
+      easy_count: number;
+      medium_count: number;
+      hard_count: number;
+      questions: {
+        id: string;
+        document_id: string;
+        document_title: string;
+        question: string;
+        options: { id: string; text: string; isCorrect: boolean }[];
+        explanation: string;
+        difficulty: 'easy' | 'medium' | 'hard';
+        reference_snippet?: string | null;
+        tags?: string[];
+      }[];
+    }>('/ai/mock-exam/generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        subject_id: payload.subjectId,
+        easy_count: payload.easyCount,
+        medium_count: payload.mediumCount,
+        hard_count: payload.hardCount,
+        duration_minutes: payload.durationMinutes,
+      }),
+    });
+    return {
+      examId: raw.exam_id,
+      subjectId: raw.subject_id,
+      subjectTitle: raw.subject_title,
+      durationMinutes: raw.duration_minutes,
+      totalQuestions: raw.total_questions,
+      easyCount: raw.easy_count,
+      mediumCount: raw.medium_count,
+      hardCount: raw.hard_count,
+      questions: (raw.questions || []).map((q) => ({
+        id: q.id,
+        documentId: q.document_id,
+        documentTitle: q.document_title,
+        question: q.question,
+        options: q.options || [],
+        explanation: q.explanation || '',
+        difficulty: q.difficulty || 'medium',
+        referenceSnippet: q.reference_snippet || undefined,
+        tags: q.tags || [],
+      })),
+    };
+  },
 };

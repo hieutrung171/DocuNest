@@ -125,6 +125,15 @@ def delete_document_chunks(document_id: str) -> None:
         pass
 
 
+def delete_user_chunks(user_id: str) -> None:
+    """Xóa toàn bộ vector chunks của người dùng khỏi ChromaDB khi xóa tài khoản."""
+    try:
+        collection = _get_collection()
+        collection.delete(where={"user_id": user_id})
+    except Exception:
+        pass
+
+
 def query_relevant_chunks(
     query: str,
     user_id: str,

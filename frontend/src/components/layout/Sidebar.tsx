@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Sparkles,
   HelpCircle,
+  ClipboardCheck,
   Bot,
   X,
 } from 'lucide-react';
@@ -52,6 +53,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isHomeAll = pathname === '/' && activeNavTab === 'all' && selectedSubjectId === 'all';
   const isSummaries = pathname === '/summaries';
   const isQuizzes = pathname === '/quizzes';
+  const isMockExam = pathname === '/mock-exam';
   const isChat = pathname === '/chat';
 
   return (
@@ -219,6 +221,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <HelpCircle size={17} className="shrink-0 text-secondary" />
               {!isCollapsed && <span className="truncate">Ngân hàng Quiz</span>}
+            </Link>
+
+            <Link
+              href="/mock-exam"
+              onClick={onCloseMobile}
+              className={`nav-item w-full text-left cursor-pointer ${isMockExam ? 'active' : ''}`}
+              title="Thi thử tính giờ như đi thi thật"
+            >
+              <ClipboardCheck size={17} className="shrink-0 text-amber-500" />
+              {!isCollapsed && <span className="truncate">Thi thử</span>}
             </Link>
 
             <Link

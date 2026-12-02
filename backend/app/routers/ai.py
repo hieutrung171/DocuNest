@@ -21,7 +21,10 @@ from app.schemas.ai import (
     ExplainTopicResponse,
     FlashcardResponse,
     GenerateFlashcardsRequest,
+    GenerateMockExamRequest,
     GenerateQuizRequest,
+    MockExamQuestionItem,
+    MockExamResponse,
     QuizQuestionResponse,
     RateFlashcardRequest,
     SummaryResponse,
@@ -29,6 +32,7 @@ from app.schemas.ai import (
 from app.services.ai_service import (
     explain_topic_in_document,
     generate_flashcards,
+    generate_mock_exam,
     generate_quiz,
     generate_rag_answer,
     generate_summary,
@@ -823,3 +827,93 @@ def clear_chat_messages(
     )
     db.execute(stmt)
     db.commit()
+
+
+# ==============================================================================
+# 5. MOCK EXAM (THI THỬ TÍNH GIỜ)
+# ==============================================================================
+@router.post(
+    "/mock-exam/generate",
+    response_model=MockExamResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_mock_exam(
+    data: GenerateMockExamRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MockExamResponse:
+    total = data.easy_count + data.medium_count + data.hard_count
+    if total < 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tổng số câu hỏi phải lớn hơn hoặc bằng 1.",
+        )
+    if total > 40:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mỗi đề thi thử tối đa 40 câu hỏi để đảm bảo chất lượng sinh đề.",
+        )
+
+    subject = db.scalar(
+        select(Subject).where(
+            Subject.id == data.subject_id,
+            Subject.user_id == current_user.id,
+        )
+    )
+    if subject is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy môn học đã chọn.",
+        )
+
+    subject_docs = list(
+        db.scalars(
+            select(Document)
+            .where(
+                Document.user_id == current_user.id,
+                Document.subject_id == subject.id,
+            )
+            .order_by(Document.created_at.asc())
+        )
+    )
+    docs_with_text = [
+        (d.id, d.title, d.extracted_text.strip())
+        for d in subject_docs
+        if d.extracted_text and d.extracted_text.strip()
+    ]
+    if not docs_with_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f'Môn "{subject.title}" chưa có tài liệu nào trích xuất được văn bản. Hãy tải lên tài liệu bài giảng trước khi tạo đề thi thử.',
+        )
+
+    raw_questions = generate_mock_exam(
+        subject_title=subject.title,
+        documents_context=docs_with_text,
+        easy_count=data.easy_count,
+        medium_count=data.medium_count,
+        hard_count=data.hard_count,
+        preferences=current_user.preferences,
+    )
+    if not raw_questions:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="AI không thể sinh đề thi từ tài liệu môn học này. Vui lòng thử lại.",
+        )
+
+    question_items = [MockExamQuestionItem(**q) for q in raw_questions]
+    actual_easy = sum(1 for q in question_items if q.difficulty == "easy")
+    actual_medium = sum(1 for q in question_items if q.difficulty == "medium")
+    actual_hard = sum(1 for q in question_items if q.difficulty == "hard")
+
+    return MockExamResponse(
+        exam_id=f"exam_{uuid4().hex[:10]}",
+        subject_id=subject.id,
+        subject_title=subject.title,
+        duration_minutes=data.duration_minutes,
+        total_questions=len(question_items),
+        easy_count=actual_easy,
+        medium_count=actual_medium,
+        hard_count=actual_hard,
+        questions=question_items,
+    )

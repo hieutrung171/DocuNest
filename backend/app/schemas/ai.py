@@ -111,3 +111,35 @@ class ExplainTopicRequest(BaseModel):
 class ExplainTopicResponse(BaseModel):
     topic: str
     explanation: str
+
+
+class GenerateMockExamRequest(BaseModel):
+    subject_id: str = Field(min_length=1)
+    easy_count: int = Field(default=4, ge=0, le=30)
+    medium_count: int = Field(default=4, ge=0, le=30)
+    hard_count: int = Field(default=2, ge=0, le=30)
+    duration_minutes: int = Field(default=15, ge=1, le=180)
+
+
+class MockExamQuestionItem(BaseModel):
+    id: str
+    document_id: str
+    document_title: str
+    question: str
+    options: list[dict[str, Any]]
+    explanation: str
+    difficulty: Literal["easy", "medium", "hard"]
+    reference_snippet: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class MockExamResponse(BaseModel):
+    exam_id: str
+    subject_id: str
+    subject_title: str
+    duration_minutes: int
+    total_questions: int
+    easy_count: int
+    medium_count: int
+    hard_count: int
+    questions: list[MockExamQuestionItem]
