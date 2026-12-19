@@ -250,6 +250,98 @@ def _extract_pages_for_search(
     return []
 
 
+def parse_page_references(query: str) -> list[int]:
+    """Tìm các số trang/slide người dùng nhắc trong câu hỏi (vd: 'trang 47', 'slide 12', 'trang 10-12')."""
+    found: list[int] = []
+    pattern = re.compile(
+        r"\b(?:trang|slide|page|tr\.?)\s*(\d{1,4})(?:\s*(?:-|–|đến|tới)\s*(\d{1,4}))?",
+        re.IGNORECASE,
+    )
+    for m in pattern.finditer(query or ""):
+        start = int(m.group(1))
+        end = int(m.group(2)) if m.group(2) else start
+        if end < start:
+            start, end = end, start
+        for n in range(start, min(end, start + 3) + 1):
+            if n > 0 and n not in found:
+                found.append(n)
+    return found[:4]
+
+
+def get_pdf_page_count(disk_path_str: str | None) -> int:
+    from pathlib import Path
+
+    if not disk_path_str or not Path(disk_path_str).is_file():
+        return 0
+    try:
+        from pypdf import PdfReader
+
+        return len(PdfReader(disk_path_str).pages)
+    except Exception:
+        return 0
+
+
+def get_specific_pages(
+    document_id: str,
+    document_title: str,
+    extracted_text: str | None,
+    disk_path_str: str | None,
+    file_type: str,
+    page_numbers: list[int],
+) -> list[dict[str, Any]]:
+    """Lấy chính xác nội dung các trang người dùng chỉ định (kể cả trang chủ yếu là hình/sơ đồ)."""
+    pages = _extract_pages_for_search(extracted_text, disk_path_str, file_type)
+    page_map = {pnum: txt for pnum, txt in pages}
+    max_page = get_pdf_page_count(disk_path_str) if file_type == "pdf" else 0
+    if not max_page and page_map:
+        max_page = max(page_map)
+
+    results: list[dict[str, Any]] = []
+    for pn in page_numbers:
+        if pn not in page_map and pn > max_page:
+            continue
+        txt = page_map.get(pn, "").strip()
+        results.append(
+            {
+                "document_id": document_id,
+                "document_title": document_title,
+                "page_number": pn,
+                "snippet": txt[:2000]
+                or "(Trang này chủ yếu là hình ảnh/sơ đồ — xem ảnh trang được đính kèm)",
+                "similarity_score": 0.99,
+                "raw_score": 999.0,
+                "explicit_page": True,
+            }
+        )
+    return results
+
+
+def extract_pdf_pages_bytes(disk_path_str: str | None, page_numbers: list[int]) -> bytes | None:
+    """Cắt riêng các trang PDF thành 1 file PDF nhỏ để gửi cho Gemini đọc cả hình vẽ/sơ đồ."""
+    import io
+    from pathlib import Path
+
+    if not disk_path_str or not page_numbers or not Path(disk_path_str).is_file():
+        return None
+    try:
+        from pypdf import PdfReader, PdfWriter
+
+        reader = PdfReader(disk_path_str)
+        writer = PdfWriter()
+        added = 0
+        for pn in page_numbers:
+            if 1 <= pn <= len(reader.pages):
+                writer.add_page(reader.pages[pn - 1])
+                added += 1
+        if not added:
+            return None
+        buf = io.BytesIO()
+        writer.write(buf)
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
 def get_document_overview_pages(
     document_id: str,
     document_title: str,

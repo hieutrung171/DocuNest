@@ -5,12 +5,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { DocuNestLogo } from '@/components/common/DocuNestLogo';
+import { LanguageToggle } from '@/components/common/LanguageToggle';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { authApi } from '@/lib/api';
 
 type ResetStep = 'email' | 'verify' | 'done';
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
+  const { t } = useLanguage();
 
   const [step, setStep] = useState<ResetStep>('email');
   const [email, setEmail] = useState('');
@@ -101,11 +104,12 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className="min-h-screen w-full bg-white flex flex-col justify-between py-12 px-6">
-      {/* Top Brand Logo */}
-      <div className="w-full max-w-[360px] mx-auto">
-        <Link href="/" className="inline-flex items-center mb-2 group">
+      {/* Top Brand Logo & Language Toggle */}
+      <div className="w-full max-w-[360px] mx-auto flex items-center justify-between gap-2">
+        <Link href="/" className="inline-flex items-center group">
           <DocuNestLogo variant="full" size="md" />
         </Link>
+        <LanguageToggle variant="light" />
       </div>
 
       {/* Main Content */}
@@ -114,10 +118,10 @@ export default function ForgotPasswordPage() {
           <>
             <div className="space-y-1.5">
               <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
-                Quên mật khẩu
+                {t('auth.forgotTitle')}
               </h1>
               <p className="text-sm text-neutral-500 leading-relaxed">
-                Nhập email đã đăng ký để nhận mã xác nhận đặt lại mật khẩu.
+                {t('auth.forgotSubtitle')}
               </p>
             </div>
 

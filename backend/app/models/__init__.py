@@ -1,6 +1,9 @@
 from app.models.ai_content import ChatMessage, Flashcard, QuizQuestion, Summary
 from app.models.document import Document
+from app.models.document_share import DocumentShare
+from app.models.note import Note
 from app.models.password_reset import PasswordResetCode
+from app.models.study_session import StudySession
 from app.models.subject import Subject
 from app.models.user import User
 
@@ -8,6 +11,9 @@ __all__ = [
     "User",
     "Subject",
     "Document",
+    "DocumentShare",
+    "Note",
+    "StudySession",
     "Summary",
     "QuizQuestion",
     "Flashcard",

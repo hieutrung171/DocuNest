@@ -15,6 +15,112 @@
 }
 
 /* Custom Global Tweaks */
+html {
+  scroll-behavior: smooth;
+}
+
 html, body {
   height: 100%;
+}
+
+/* Subtle slim scrollbar for long pickers */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(161, 161, 170, 0.35) transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(161, 161, 170, 0.3);
+  border-radius: 9999px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(161, 161, 170, 0.5);
+}
+
+/* Auth Liquid Aurora Mesh Background Animations (GPU-only) */
+@keyframes auth-aurora-drift-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(6%, 8%, 0) scale(1.08) rotate(8deg);
+  }
+  100% {
+    transform: translate3d(-4%, 12%, 0) scale(0.96) rotate(-6deg);
+  }
+}
+
+@keyframes auth-aurora-drift-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-8%, 6%, 0) scale(1.1) rotate(-10deg);
+  }
+  100% {
+    transform: translate3d(5%, -9%, 0) scale(0.94) rotate(7deg);
+  }
+}
+
+@keyframes auth-aurora-drift-3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(7%, -7%, 0) scale(1.06) rotate(9deg);
+  }
+  100% {
+    transform: translate3d(-6%, -4%, 0) scale(1.12) rotate(-8deg);
+  }
+}
+
+@keyframes auth-aurora-drift-4 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-5%, -8%, 0) scale(0.95) rotate(-7deg);
+  }
+  100% {
+    transform: translate3d(8%, 5%, 0) scale(1.07) rotate(6deg);
+  }
+}
+
+.auth-aurora-blob-1 {
+  will-change: transform;
+  animation: auth-aurora-drift-1 18s ease-in-out infinite alternate;
+}
+
+.auth-aurora-blob-2 {
+  will-change: transform;
+  animation: auth-aurora-drift-2 24s ease-in-out infinite alternate;
+}
+
+.auth-aurora-blob-3 {
+  will-change: transform;
+  animation: auth-aurora-drift-3 30s ease-in-out infinite alternate;
+}
+
+.auth-aurora-blob-4 {
+  will-change: transform;
+  animation: auth-aurora-drift-4 22s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-aurora-blob-1,
+  .auth-aurora-blob-2,
+  .auth-aurora-blob-3,
+  .auth-aurora-blob-4 {
+    animation: none !important;
+  }
 }

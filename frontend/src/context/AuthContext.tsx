@@ -8,9 +8,9 @@ import { authApi } from '@/lib/api';
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
-  login: (email: string, pass: string) => Promise<boolean>;
+  login: (identifier: string, pass: string) => Promise<User>;
   loginWithGoogle: () => Promise<boolean>;
-  register: (name: string, email: string, pass: string) => Promise<boolean>;
+  register: (name: string, username: string, email: string, pass: string) => Promise<User>;
   logout: () => void;
   refreshUser: () => Promise<void>;
   updateUserState: (updatedUser: User) => void;
@@ -50,30 +50,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshUser();
   }, [refreshUser]);
 
-  const login = async (email: string, pass: string): Promise<boolean> => {
+  const login = async (identifier: string, pass: string): Promise<User> => {
     setIsLoading(true);
     try {
-      const tokenRes = await authApi.login({ email, password: pass });
+      const tokenRes = await authApi.login({ identifier, password: pass });
       localStorage.setItem('access_token', tokenRes.access_token);
       const userData = await authApi.getMe();
       setUser(userData);
-      return true;
+      return userData;
     } finally {
       setIsLoading(false);
     }
   };
 
-  const register = async (name: string, email: string, pass: string): Promise<boolean> => {
+  const register = async (
+    name: string,
+    username: string,
+    email: string,
+    pass: string
+  ): Promise<User> => {
     setIsLoading(true);
     try {
       // 1. Tạo tài khoản trong database
-      await authApi.register({ name, email, password: pass });
+      await authApi.register({ name, username, email, password: pass });
       // 2. Tự động đăng nhập lấy token
-      const tokenRes = await authApi.login({ email, password: pass });
+      const tokenRes = await authApi.login({ identifier: email, password: pass });
       localStorage.setItem('access_token', tokenRes.access_token);
       const userData = await authApi.getMe();
       setUser(userData);
-      return true;
+      return userData;
     } finally {
       setIsLoading(false);
     }

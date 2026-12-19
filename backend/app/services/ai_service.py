@@ -352,12 +352,52 @@ Nội dung tài liệu:
         ) from exc
 
 
+def _call_gemini_with_pdf(prompt: str, pdf_bytes: bytes) -> str:
+    """Gọi Gemini multimodal kèm file PDF nhỏ (các trang được chỉ định) để đọc được hình vẽ/sơ đồ."""
+    from google.genai import types
+
+    client = _get_gemini_client()
+    candidates: list[str] = []
+    for m in [settings.gemini_model, *FALLBACK_MODELS]:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    pdf_part = types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf")
+    gen_config = types.GenerateContentConfig(
+        thinking_config=types.ThinkingConfig(thinking_budget=0),
+    )
+    last_exc: Exception | None = None
+    for model_name in candidates:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=[pdf_part, prompt],
+                config=gen_config,
+            )
+            return response.text or ""
+        except Exception as exc:
+            last_exc = exc
+            err_str = str(exc)
+            if any(
+                code in err_str
+                for code in ("503", "429", "404", "400", "UNAVAILABLE", "NOT_FOUND")
+            ):
+                continue
+            raise
+    raise HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=f"Các model Gemini hiện đang bận hoặc không khả dụng: {last_exc}",
+    )
+
+
 def generate_rag_answer(
     question: str,
     context_chunks: list[dict[str, Any]],
     history: list[dict[str, str]],
     preferences: dict[str, Any] | None = None,
     scope_label: str = "các tài liệu đã chọn",
+    pdf_attachment: bytes | None = None,
+    attached_pages: list[int] | None = None,
 ) -> str:
     lang = _language_label(preferences)
 
@@ -374,18 +414,32 @@ def generate_rag_answer(
         for h in history[-6:]
     )
 
-    prompt = f"""Bạn là trợ lý hỏi đáp tài liệu RAG của DocuNest. Phạm vi tài liệu sinh viên đang chọn là: **{scope_label}**.
-Hãy trả lời câu hỏi của sinh viên bằng ngôn ngữ {lang} thật rõ ràng, mạch lạc và dễ đọc.
+    attachment_note = ""
+    if pdf_attachment and attached_pages:
+        pages_str = ", ".join(str(p) for p in attached_pages)
+        attachment_note = (
+            f"\n=== ẢNH GỐC TRANG {pages_str} (ĐÍNH KÈM DẠNG PDF) ===\n"
+            f"File PDF đính kèm chính là trang {pages_str} của tài liệu. Hãy đọc kỹ cả hình vẽ, đồ thị, "
+            "bảng biểu, trọng số cạnh, ký hiệu nút... trong trang (những thông tin này thường KHÔNG có trong văn bản trích xuất).\n"
+        )
 
-QUY TẮC BẮT BUỘC:
-1. **CHỈ ĐƯỢC TRẢ LỜI DỰA TRÊN NGỮ CẢNH TÀI LIỆU BÊN DƯỚI** thuộc phạm vi **{scope_label}**.
-2. **TUYỆT ĐỐI KHÔNG dùng kiến thức bên ngoài** hoặc suy diễn nội dung không có trong ngữ cảnh cung cấp. Nếu câu hỏi đề cập đến chủ đề/kiến thức không xuất hiện trong các đoạn trích của **{scope_label}** (hoặc ngữ cảnh trống), hãy trả lời ngắn gọn, trung thực đúng 1-2 câu:
+    prompt = f"""Bạn là gia sư & trợ lý học tập RAG thông minh của DocuNest, đồng hành cùng sinh viên học tập xung quanh phạm vi: **{scope_label}**.
+Hãy trả lời câu hỏi của sinh viên một cách rõ ràng, tự nhiên, dễ hiểu (ưu tiên ngôn ngữ khớp với câu hỏi hiện tại của sinh viên; mặc định dùng {lang}).
+
+QUY TẮC:
+1. **Lấy tài liệu làm trọng tâm:** Ưu tiên dùng đúng định nghĩa, ký hiệu, quy ước và kiến thức trong ngữ cảnh tài liệu bên dưới (và ảnh trang đính kèm nếu có). Khi dẫn ý trực tiếp từ trang nào, ghi gọn *(Trang X)*.
+2. **Hỗ trợ tối đa các câu hỏi tương tác & mở rộng xung quanh tài liệu** (KHÔNG từ chối máy móc):
+   - **Giải bài tập / mô phỏng thuật toán:** Liệt kê dữ kiện, nêu quy ước, mô phỏng từng bước bằng bảng Markdown rồi kết luận rõ ràng.
+   - **Hỏi nối tiếp từ lịch sử hội thoại** (vd: *"giải thích dễ hiểu hơn"*, *"cho ví dụ khác"*, *"tại sao lại thế?"*, *"viết code Python / mã giả"*): Hãy bám sát mạch trò chuyện trước đó và chủ đề của tài liệu để giải đáp trọn vẹn.
+   - **Yêu cầu vẽ hình / tạo hình / sơ đồ minh họa** (vd: *"tạo ra hình"*, *"vẽ sơ đồ"*, *"vẽ cây tìm kiếm"*): Hãy trực quan hóa ngay bằng **sơ đồ cây / đồ thị ASCII rõ ràng, căn thẳng hàng** bên trong khối mã ```` ```text ... ``` ```` (kèm chú thích ngắn gọn về các nút, cạnh, trọng số hoặc luồng chạy của thuật toán đang trao đổi).
+   - **Cho ví dụ mới, câu hỏi ôn thi, so sánh, liên hệ thực tế:** Hoàn toàn được phép tạo thêm ví dụ/câu hỏi minh họa bám sát chủ đề của **{scope_label}**.
+3. **Chỉ từ chối khi hỏi chủ đề hoàn toàn lạc đề** (thuộc môn học/lĩnh vực không liên quan gì đến **{scope_label}** và không liên quan lịch sử hội thoại): khi đó mới trả lời ngắn gọn:
    "Trong phạm vi **{scope_label}** hiện không có thông tin về nội dung bạn hỏi. Bạn có thể chuyển sang chọn **Tất cả tài liệu** hoặc chọn đúng tài liệu/môn học chứa kiến thức này."
-3. **Đi thẳng vào câu trả lời** — KHÔNG mở đầu bằng các câu chào dài dòng ("Chào bạn, mình là trợ lý học tập...").
-4. Trình bày gọn gàng bằng Markdown: dùng **tiêu đề nhỏ in đậm**, gạch đầu dòng súc tích, công thức toán bọc trong `$...$`. Khi trích dẫn ý từ nguồn nào có tên tài liệu/số trang, ghi gọn *(Tên tài liệu - Trang X)* hoặc *(Trang X)* trong câu.
-
+4. **Đi thẳng vào câu trả lời** — KHÔNG mở đầu bằng các câu chào dài dòng.
+5. Trình bày gọn gàng bằng Markdown: **tiêu đề nhỏ in đậm**, gạch đầu dòng súc tích, bảng khi mô phỏng, khối ```` ```text ```` cho sơ đồ minh họa, công thức toán bọc trong `$...$`.
+{attachment_note}
 === NGỮ CẢNH TRÍCH XUẤT TỪ {scope_label.upper()} ===
-{context_block or "(Không tìm thấy đoạn văn bản nào khớp trong phạm vi tài liệu đang chọn)"}
+{context_block or "(Không tìm thấy đoạn văn bản nào khớp trực tiếp — hãy dựa vào lịch sử hội thoại và chủ đề của tài liệu nếu đây là câu hỏi nối tiếp)"}
 
 === LỊCH SỬ HỘI THOẠI GẦN ĐÂY ===
 {history_block or "(Chưa có)"}
@@ -394,7 +448,10 @@ QUY TẮC BẮT BUỘC:
 {question}
 """
     try:
-        raw_text, _ = _call_gemini_with_fallback(prompt)
+        if pdf_attachment:
+            raw_text = _call_gemini_with_pdf(prompt, pdf_attachment)
+        else:
+            raw_text, _ = _call_gemini_with_fallback(prompt)
         return raw_text.strip() or "Xin lỗi, tôi chưa thể tạo câu trả lời lúc này."
     except HTTPException:
         raise

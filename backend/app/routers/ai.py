@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.ai_content import ChatMessage, Flashcard, QuizQuestion, Summary
 from app.models.document import Document
+from app.models.document_share import DocumentShare
 from app.models.subject import Subject
 from app.models.user import User
 from app.routers.dependencies import get_current_user
@@ -39,8 +40,11 @@ from app.services.ai_service import (
 )
 from app.services.rag_service import (
     chunk_text,
+    extract_pdf_pages_bytes,
     get_document_overview_pages,
+    get_specific_pages,
     index_document_chunks,
+    parse_page_references,
     query_relevant_chunks,
     search_document_pages,
 )
@@ -48,19 +52,44 @@ from app.services.rag_service import (
 router = APIRouter(prefix="/ai", tags=["ai"])
 
 
-def _get_owned_document(db: Session, document_id: str, user_id: str) -> Document:
-    doc = db.scalar(
-        select(Document).where(
-            Document.id == document_id,
-            Document.user_id == user_id,
-        )
-    )
+def _get_accessible_document(
+    db: Session,
+    document_id: str,
+    user_id: str,
+    *,
+    require_learner: bool = False,
+) -> tuple[Document, str]:
+    doc = db.scalar(select(Document).where(Document.id == document_id))
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy tài liệu",
         )
-    return doc
+    if doc.user_id == user_id:
+        return doc, "owner"
+
+    share = db.scalar(
+        select(DocumentShare).where(
+            DocumentShare.document_id == doc.id,
+            DocumentShare.shared_with_user_id == user_id,
+        )
+    )
+    if share is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy tài liệu",
+        )
+    if share.status != "accepted":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn cần chấp nhận lời mời chia sẻ trước khi truy cập tài liệu này.",
+        )
+    if require_learner and share.permission != "learner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn chỉ có quyền xem tài liệu này. Cần quyền 'Học cùng' để tạo Quiz, Flashcard hoặc Hỏi đáp AI.",
+        )
+    return doc, share.permission
 
 
 def _ensure_document_text(doc: Document) -> str:
@@ -106,12 +135,24 @@ def get_document_summary(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Summary | None:
-    _get_owned_document(db, document_id, current_user.id)
-    return db.scalar(
+    doc, access_role = _get_accessible_document(db, document_id, current_user.id)
+    own_summary = db.scalar(
         select(Summary)
         .where(
             Summary.document_id == document_id,
             Summary.user_id == current_user.id,
+        )
+        .order_by(Summary.version.desc())
+        .limit(1)
+    )
+    if own_summary is not None or access_role == "owner":
+        return own_summary
+    # Người được chia sẻ (viewer/learner) có thể đọc bản tóm tắt sẵn có của chủ sở hữu
+    return db.scalar(
+        select(Summary)
+        .where(
+            Summary.document_id == document_id,
+            Summary.user_id == doc.user_id,
         )
         .order_by(Summary.version.desc())
         .limit(1)
@@ -128,7 +169,9 @@ def create_or_regenerate_summary(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Summary:
-    doc = _get_owned_document(db, document_id, current_user.id)
+    doc, _ = _get_accessible_document(
+        db, document_id, current_user.id, require_learner=True
+    )
     text = _ensure_document_text(doc)
 
     generated = generate_summary(
@@ -202,7 +245,9 @@ def explain_document_topic(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ExplainTopicResponse:
-    doc = _get_owned_document(db, document_id, current_user.id)
+    doc, _ = _get_accessible_document(
+        db, document_id, current_user.id, require_learner=True
+    )
     topic = data.topic.strip()
 
     excerpts: list[str] = []
@@ -227,10 +272,10 @@ def explain_document_topic(
                 excerpts.append(snippet)
             search_pos = end
 
-    # 2. Bổ sung thêm các đoạn ngữ nghĩa từ ChromaDB
+    # 2. Bổ sung thêm các đoạn ngữ nghĩa từ ChromaDB (tái sử dụng vector gốc của chủ sở hữu doc.user_id)
     rag_chunks = query_relevant_chunks(
         query=topic,
-        user_id=current_user.id,
+        user_id=doc.user_id,
         document_id=doc.id,
         top_k=3,
     )
@@ -258,6 +303,8 @@ def list_quizzes(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[QuizQuestion]:
+    if document_id and document_id != "all":
+        _get_accessible_document(db, document_id, current_user.id)
     stmt = select(QuizQuestion).where(QuizQuestion.user_id == current_user.id)
     if document_id and document_id != "all":
         stmt = stmt.where(QuizQuestion.document_id == document_id)
@@ -277,7 +324,9 @@ def create_document_quizzes(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[QuizQuestion]:
-    doc = _get_owned_document(db, document_id, current_user.id)
+    doc, _ = _get_accessible_document(
+        db, document_id, current_user.id, require_learner=True
+    )
     text = _ensure_document_text(doc)
 
     generated_items = generate_quiz(
@@ -332,7 +381,7 @@ def list_document_flashcards(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Flashcard]:
-    _get_owned_document(db, document_id, current_user.id)
+    _get_accessible_document(db, document_id, current_user.id)
     return list(
         db.scalars(
             select(Flashcard)
@@ -356,7 +405,9 @@ def create_document_flashcards(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Flashcard]:
-    doc = _get_owned_document(db, document_id, current_user.id)
+    doc, _ = _get_accessible_document(
+        db, document_id, current_user.id, require_learner=True
+    )
     text = _ensure_document_text(doc)
 
     generated_cards = generate_flashcards(
@@ -401,7 +452,9 @@ def create_manual_flashcard(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Flashcard:
-    doc = _get_owned_document(db, document_id, current_user.id)
+    doc, _ = _get_accessible_document(
+        db, document_id, current_user.id, require_learner=True
+    )
     card = Flashcard(
         user_id=current_user.id,
         document_id=doc.id,
@@ -522,7 +575,9 @@ def rag_chat(
     # Xác định chính xác danh sách tài liệu trong phạm vi hỏi đáp
     scope_docs: list[Document] = []
     if doc_id:
-        doc = _get_owned_document(db, doc_id, current_user.id)
+        doc, _ = _get_accessible_document(
+            db, doc_id, current_user.id, require_learner=True
+        )
         subj_id = doc.subject_id
         scope_docs = [doc]
         scope_label = f'tài liệu "{doc.title}"'
@@ -618,9 +673,55 @@ def rag_chat(
         )
         chunks = all_page_hits[:max_total_chunks]
 
-    # Kiểm tra xem câu hỏi có phải dạng hỏi tổng quan chung ("tóm tắt tài liệu này", "môn này có gì") không
+    # 1b. Câu hỏi nhắc tới trang/slide cụ thể (vd: "bài tập ở trang 47") -> lấy đúng trang đó,
+    # kèm ảnh gốc trang PDF để AI đọc được hình vẽ/đồ thị (văn bản trích xuất không có các thông tin này)
+    pdf_attachment: bytes | None = None
+    attached_pages: list[int] = []
+    page_refs = parse_page_references(data.query)
+    page_target_doc = doc or (scope_docs[0] if len(scope_docs) == 1 else None)
+    if page_refs and page_target_doc:
+        target_disk_path = _resolve_disk_path(page_target_doc.storage_path)
+        explicit_chunks = get_specific_pages(
+            document_id=page_target_doc.id,
+            document_title=page_target_doc.title,
+            extracted_text=page_target_doc.extracted_text,
+            disk_path_str=target_disk_path,
+            file_type=page_target_doc.file_type,
+            page_numbers=page_refs,
+        )
+        if explicit_chunks:
+            explicit_keys = {
+                (str(c["document_id"]), int(c["page_number"])) for c in explicit_chunks
+            }
+            # Giữ thêm vài trang liên quan (vd: trang mô tả thuật toán BFS) để AI áp dụng đúng quy ước tài liệu
+            related_chunks = [
+                c
+                for c in chunks
+                if (str(c.get("document_id")), int(c.get("page_number") or 0)) not in explicit_keys
+            ]
+            chunks = explicit_chunks + related_chunks[:3]
+            if page_target_doc.file_type == "pdf":
+                attached_pages = [int(c["page_number"]) for c in explicit_chunks][:3]
+                pdf_attachment = extract_pdf_pages_bytes(target_disk_path, attached_pages)
+                if not pdf_attachment:
+                    attached_pages = []
+
+    # Lấy lịch sử chat gần nhất của đúng phạm vi (conversation_id) để hỗ trợ hỏi nối tiếp
+    recent_msgs = list(
+        db.scalars(
+            select(ChatMessage)
+            .where(
+                ChatMessage.user_id == current_user.id,
+                ChatMessage.conversation_id == conversation_id,
+            )
+            .order_by(ChatMessage.created_at.asc())
+        )
+    )
+    history = [{"sender": m.sender, "content": m.content} for m in recent_msgs[-6:]]
+
+    # Kiểm tra xem câu hỏi có phải dạng hỏi tổng quan / mở rộng / nối tiếp xung quanh tài liệu không
     q_lower = data.query.strip().lower()
-    overview_phrases = (
+    overview_or_study_phrases = (
         "tóm tắt",
         "tổng quan",
         "nội dung chính",
@@ -638,12 +739,65 @@ def rag_chat(
         "công thức",
         "ôn thi",
         "giới thiệu",
+        "ví dụ",
+        "vẽ",
+        "hình",
+        "sơ đồ",
+        "minh họa",
+        "code",
+        "mã giả",
+        "python",
+        "bài tập",
+        "giải thích",
+        "dễ hiểu",
+        "chi tiết hơn",
+        "cụ thể hơn",
+        "so sánh",
+        "tại sao",
+        "vì sao",
+        "tương tự",
+        "áp dụng",
+        "cách làm",
+        "diagram",
+        "draw",
+        "example",
+        "explain",
+        "summary",
+        "summarize",
     )
-    is_overview_query = any(p in q_lower for p in overview_phrases)
+    is_overview_or_study_query = any(p in q_lower for p in overview_or_study_phrases)
+    is_conversational_followup = bool(history) and (
+        is_overview_or_study_query or len(q_lower.split()) <= 8
+    )
 
-    # Nếu không tìm thấy bất kỳ trang nào khớp từ khóa trong phạm vi chọn & không phải câu hỏi tổng quan
-    # -> Trả lời NGAY lập tức rằng tài liệu/môn học đang chọn không có nội dung này (không gọi AI bịa)
-    if not chunks and not is_overview_query:
+    # Nếu là câu hỏi nối tiếp mà chưa khớp trang nào -> lấy ngữ cảnh từ câu hỏi trước trong hội thoại
+    if not chunks and is_conversational_followup:
+        last_user_msgs = [m.content for m in recent_msgs if m.sender == "user"]
+        if last_user_msgs:
+            prev_query = last_user_msgs[-1]
+            followup_hits: list[dict] = []
+            for target_doc in scope_docs:
+                followup_hits.extend(
+                    search_document_pages(
+                        query=prev_query,
+                        document_id=target_doc.id,
+                        document_title=target_doc.title,
+                        extracted_text=target_doc.extracted_text,
+                        disk_path_str=_resolve_disk_path(target_doc.storage_path),
+                        file_type=target_doc.file_type,
+                        top_k=per_doc_k,
+                    )
+                )
+            if followup_hits:
+                followup_hits.sort(
+                    key=lambda item: (item.get("raw_score", 0.0), item.get("similarity_score", 0.0)),
+                    reverse=True,
+                )
+                chunks = followup_hits[:max_total_chunks]
+
+    # Nếu không tìm thấy bất kỳ trang nào khớp từ khóa, KHÔNG phải câu hỏi tổng quan/học tập & KHÔNG phải câu nối tiếp
+    # -> Trả lời NGAY lập tức rằng tài liệu/môn học đang chọn không có nội dung này
+    if not chunks and not is_overview_or_study_query and not is_conversational_followup:
         suggested_titles: list[str] = []
         scope_ids = {d.id for d in scope_docs}
         other_docs = list(
@@ -727,26 +881,15 @@ def rag_chat(
                 )
             )
 
-    # 2. Lấy lịch sử chat gần nhất của đúng phạm vi (conversation_id)
-    recent_msgs = list(
-        db.scalars(
-            select(ChatMessage)
-            .where(
-                ChatMessage.user_id == current_user.id,
-                ChatMessage.conversation_id == conversation_id,
-            )
-            .order_by(ChatMessage.created_at.asc())
-        )
-    )
-    history = [{"sender": m.sender, "content": m.content} for m in recent_msgs[-6:]]
-
-    # 3. Gọi Gemini sinh câu trả lời bám sát NGHIÊM NGẶT phạm vi tài liệu đã chọn
+    # 3. Gọi Gemini sinh câu trả lời bám sát & mở rộng hữu ích xung quanh phạm vi tài liệu đã chọn
     answer = generate_rag_answer(
         question=data.query.strip(),
         context_chunks=chunks,
         history=history,
         preferences=current_user.preferences,
         scope_label=scope_label,
+        pdf_attachment=pdf_attachment,
+        attached_pages=attached_pages,
     )
 
     # Nếu AI xác nhận không có thông tin trong phạm vi -> không gắn citation giả

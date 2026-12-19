@@ -1,6 +1,9 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+USERNAME_PATTERN = re.compile(r"^[a-z0-9_]{3,24}$")
 
 
 class UserPreferences(BaseModel):
@@ -11,11 +14,13 @@ class UserPreferences(BaseModel):
 
 class UserUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
+    full_name: str | None = Field(default=None, min_length=1, max_length=120)
+    username: str | None = Field(default=None, max_length=64)
     avatar_url: str | None = Field(default=None, max_length=500)
     avatar_color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
     preferences: UserPreferences | None = None
 
-    @field_validator("name")
+    @field_validator("name", "full_name")
     @classmethod
     def strip_name(cls, value: str | None) -> str | None:
         if value is None:
@@ -24,6 +29,18 @@ class UserUpdate(BaseModel):
         if not value:
             raise ValueError("Họ và tên không được để trống")
         return value
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip().lstrip("@").strip().lower()
+        if not USERNAME_PATTERN.match(normalized):
+            raise ValueError(
+                "Username phải từ 3–24 ký tự, chỉ gồm chữ thường không dấu, số và dấu gạch dưới (_)."
+            )
+        return normalized
 
     @field_validator("avatar_url")
     @classmethod
@@ -61,3 +78,11 @@ class UserStatsResponse(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+class UserSearchItem(BaseModel):
+    id: str
+    name: str
+    username: str
+    avatar_url: str | None = None
+    avatar_color: str = "#0D9488"

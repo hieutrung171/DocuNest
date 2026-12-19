@@ -7,9 +7,11 @@ import {
   Sparkles,
   HelpCircle,
   BookOpen,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import type { Document, DocumentFileType, DocumentAIStatus } from '@/types';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface DocumentCardProps {
   document: Document;
@@ -19,6 +21,7 @@ interface DocumentCardProps {
   onOpenWorkspace?: (doc: Document) => void;
   onStartQuiz?: (doc: Document) => void;
   onOpenSummary?: (doc: Document) => void;
+  onShareDocument?: (doc: Document) => void;
   onDeleteDocument?: (doc: Document) => void;
 }
 
@@ -51,8 +54,10 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
   onOpenWorkspace,
   onStartQuiz,
   onOpenSummary,
+  onShareDocument,
   onDeleteDocument,
 }) => {
+  const { lang, t } = useLanguage();
   const fileConfig = fileTypeConfig[document.fileType] || fileTypeConfig.pdf;
 
   const renderAIStatusBadge = (status: DocumentAIStatus, progress: number) => {
@@ -83,38 +88,24 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
     <div
       onClick={() => onOpenDetails?.(document)}
       onDoubleClick={() => onOpenWorkspace?.(document)}
-      className={`dms-file-card group relative bg-surface rounded-xl p-4 flex flex-col justify-between transition-all duration-fast shadow-xs hover:shadow-md cursor-pointer border ${
+      className={`dms-file-card group relative bg-surface dark:bg-zinc-900/60 rounded-xl p-4 flex flex-col justify-between transition-all duration-fast cursor-pointer border ${
         isSelected
-          ? 'border-primary ring-2 ring-primary/20'
-          : 'border-border-default hover:border-primary-400'
+          ? 'border-zinc-900 dark:border-zinc-200 ring-1 ring-zinc-900/15 dark:ring-zinc-200/20'
+          : 'border-border-default dark:border-white/[0.06] hover:border-border-strong dark:hover:border-white/[0.12]'
       }`}
     >
       {/* Top Preview Block */}
       <div>
-        <div className="dms-file-preview h-28 bg-canvas rounded-lg flex items-center justify-center relative overflow-hidden mb-3 border border-border-subtle group-hover:bg-primary-subtle/40 transition-colors">
+        <div className="dms-file-preview h-28 bg-canvas dark:bg-zinc-800/40 rounded-lg flex items-center justify-center relative overflow-hidden mb-3 border border-border-subtle dark:border-white/[0.05] group-hover:bg-zinc-100/80 dark:group-hover:bg-zinc-800/65 transition-colors">
           <FileText size={44} className={fileConfig.colorClass} strokeWidth={1.5} />
           <span className={`absolute top-2.5 right-2.5 file-badge ${fileConfig.badgeClass}`}>
             {fileConfig.label}
           </span>
-          {onOpenWorkspace && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenWorkspace(document);
-              }}
-              className="absolute bottom-2 left-2.5 px-2.5 py-1 rounded-lg bg-surface/95 border border-border-default text-[11px] font-semibold text-primary hover:bg-primary hover:text-white hover:border-primary shadow-xs inline-flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
-              title="Mở không gian đọc & học AI"
-            >
-              <BookOpen size={12} />
-              <span>Mở học</span>
-            </button>
-          )}
         </div>
 
         {/* Subject Tag */}
         {subjectName && (
-          <div className="text-[11px] font-semibold text-primary truncate mb-1">
+          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate mb-1">
             {subjectName}
           </div>
         )}
@@ -133,17 +124,17 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
           {document.metadata?.pageCount && (
             <>
               <span>•</span>
-              <span>{document.metadata.pageCount} trang</span>
+              <span>{document.metadata.pageCount} {t('common.pages')}</span>
             </>
           )}
           <span>•</span>
-          <span>{new Date(document.createdAt).toLocaleDateString('vi-VN')}</span>
+          <span>{new Date(document.createdAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN')}</span>
         </div>
       </div>
 
-      {/* Bottom Actions */}
+      {/* Bottom Actions — Guaranteed Single Line */}
       <div
-        className="pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2"
+        className="pt-2.5 border-t border-border-subtle dark:border-white/[0.06] flex items-center justify-between gap-2 flex-nowrap"
         onClick={(e) => e.stopPropagation()}
       >
         {renderAIStatusBadge(document.aiStatus, document.processingProgress) || (
@@ -151,23 +142,23 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
             <button
               type="button"
               onClick={() => onOpenWorkspace(document)}
-              className="text-xs font-medium text-primary hover:text-primary-hover inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="text-xs font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <BookOpen size={13} />
-              <span>Mở tài liệu</span>
+              <BookOpen size={13} className="shrink-0" />
+              <span>{t('documents.openOriginal')}</span>
             </button>
           ) : (
             <span />
           )
         )}
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 shrink-0">
           {document.aiStatus === 'ready' && onOpenSummary && (
             <button
               type="button"
               onClick={() => onOpenSummary(document)}
-              title="Xem tóm tắt"
-              className="btn-icon p-1.5 text-text-muted hover:text-primary hover:bg-primary-subtle rounded-md cursor-pointer"
+              title={t('nav.summaries')}
+              className="btn-icon p-1.5 text-zinc-400 hover:text-text-primary hover:bg-surface-hover rounded-md cursor-pointer"
             >
               <Sparkles size={14} />
             </button>
@@ -176,10 +167,20 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
             <button
               type="button"
               onClick={() => onStartQuiz(document)}
-              title="Làm bài trắc nghiệm"
-              className="btn-icon p-1.5 text-text-muted hover:text-cta hover:bg-cta-subtle rounded-md cursor-pointer"
+              title={t('documents.tabQuiz')}
+              className="btn-icon p-1.5 text-zinc-400 hover:text-text-primary hover:bg-surface-hover rounded-md cursor-pointer"
             >
               <HelpCircle size={14} />
+            </button>
+          )}
+          {onShareDocument && (
+            <button
+              type="button"
+              onClick={() => onShareDocument(document)}
+              title={t('share.buttonLabel')}
+              className="btn-icon p-1.5 text-zinc-400 hover:text-text-primary hover:bg-surface-hover rounded-md cursor-pointer"
+            >
+              <Share2 size={14} />
             </button>
           )}
           {onDeleteDocument && (

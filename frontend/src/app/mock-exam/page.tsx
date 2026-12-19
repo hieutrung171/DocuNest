@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
-  ClipboardCheck,
   Clock,
   Play,
   Loader2,
@@ -15,7 +15,6 @@ import {
   RotateCcw,
   Plus,
   Minus,
-  Sparkles,
   BookOpen,
   FileText,
   Trophy,
@@ -28,6 +27,7 @@ import { RichText } from '@/components/common/RichText';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { Subject } from '@/types';
 import { aiApi, subjectsApi } from '@/lib/api';
 
@@ -96,9 +96,12 @@ function formatTime(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export default function MockExamPage() {
+function MockExamPageContent() {
   const { showToast } = useToast();
   const { user } = useAuth();
+  const { t } = useLanguage();
+  const searchParams = useSearchParams();
+  const paramSubjectId = searchParams.get('subjectId');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -132,14 +135,18 @@ export default function MockExamPage() {
       .getAll()
       .then((list) => {
         setSubjects(list);
-        const firstWithDocs = list.find((s) => (s.totalDocuments ?? 0) > 0) || list[0];
+        const fromParam = paramSubjectId
+          ? list.find((s) => String(s.id) === String(paramSubjectId))
+          : null;
+        const firstWithDocs =
+          fromParam || list.find((s) => (s.totalDocuments ?? 0) > 0) || list[0];
         if (firstWithDocs) {
           setSelectedSubjectId(String(firstWithDocs.id));
         }
       })
       .catch(() => setSubjects([]))
       .finally(() => setIsLoadingSubjects(false));
-  }, []);
+  }, [paramSubjectId]);
 
   // Sync default question distribution with user's saved default_quiz_count preference
   useEffect(() => {
@@ -381,46 +388,47 @@ export default function MockExamPage() {
 
       <div className="dms-workspace">
         <Header
-          pageTitle="Thi thử"
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          pageTitle={t('nav.mockExam')}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
         <div className="dms-content-wrapper">
-          <main className="dms-main-view">
+          <main className="dms-main-view bg-zinc-50/70 dark:bg-zinc-950">
             {/* ============================================================
                 PHASE 1: EXAM SETUP (Clean, minimal exam configuration)
                ============================================================ */}
             {phase === 'setup' && (
-              <div className="w-full space-y-5 pb-8">
+              <div className="w-full max-w-[1400px] mx-auto px-2 sm:px-4 space-y-6 pb-8">
                 {/* Page Header */}
-                <div className="pb-3 border-b border-border-subtle">
-                  <h1 className="text-xl font-bold text-text-primary">
-                    Thi thử
+                <div className="pb-3 border-b border-zinc-200/80 dark:border-white/[0.06]">
+                  <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                    {t('quiz.mockExamTitle')}
                   </h1>
-                  <p className="text-xs sm:text-sm text-text-muted mt-0.5">
-                    Chọn môn học, số lượng câu theo độ khó và thời gian làm bài để tạo đề thi mới.
+                  <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+                    {t('quiz.mockExamSubtitle')}
                   </p>
                 </div>
 
                 {isLoadingSubjects ? (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-pulse">
-                    <div className="lg:col-span-8 h-96 rounded-xl bg-border-subtle" />
-                    <div className="lg:col-span-4 h-72 rounded-xl bg-border-subtle" />
+                    <div className="lg:col-span-8 h-96 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/60" />
+                    <div className="lg:col-span-4 h-72 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/60" />
                   </div>
                 ) : subjects.length === 0 ? (
-                  <div className="bg-surface border border-border-default rounded-xl p-10 text-center">
-                    <div className="w-11 h-11 rounded-xl bg-canvas border border-border-default text-text-secondary flex items-center justify-center mx-auto mb-3">
+                  <div className="bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-xl p-10 text-center">
+                    <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/80 dark:border-white/[0.06] text-zinc-500 dark:text-zinc-400 flex items-center justify-center mx-auto mb-3">
                       <BookOpen size={20} />
                     </div>
-                    <h3 className="font-semibold text-base text-text-primary mb-1">
+                    <h3 className="font-semibold text-base text-zinc-900 dark:text-zinc-100 mb-1">
                       Chưa có môn học nào
                     </h3>
-                    <p className="text-xs sm:text-sm text-text-muted mb-5 max-w-md mx-auto">
+                    <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mb-5 max-w-md mx-auto">
                       Hãy tạo môn học và tải lên tài liệu bài giảng trước để có dữ liệu tạo đề thi.
                     </p>
-                    <Link href="/" className="btn btn-primary inline-flex items-center gap-2">
+                    <Link
+                      href="/dashboard"
+                      className="h-9 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                    >
                       <UploadCloud size={15} />
                       <span>Về trang chủ tải tài liệu</span>
                     </Link>
@@ -428,15 +436,15 @@ export default function MockExamPage() {
                 ) : (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                     {/* Left: Single unified clean configuration panel */}
-                    <div className="lg:col-span-8 bg-surface border border-border-default rounded-xl divide-y divide-border-subtle">
+                    <div className="lg:col-span-8 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-xl divide-y divide-zinc-100 dark:divide-white/[0.06]">
                       {/* 1. Subject selection */}
-                      <section className="p-5">
-                        <div className="flex items-baseline justify-between gap-2 mb-3">
-                          <h2 className="text-sm font-semibold text-text-primary">
-                            Môn học
+                      <section className="p-5 sm:p-6">
+                        <div className="flex items-baseline justify-between gap-2 mb-3.5">
+                          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                            {t('quiz.mockSubjectLabel')}
                           </h2>
-                          <span className="text-xs text-text-muted">
-                            Tổng hợp từ toàn bộ tài liệu đã tải lên của môn
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                            {t('quiz.mockSubjectHint')}
                           </span>
                         </div>
 
@@ -450,25 +458,25 @@ export default function MockExamPage() {
                                 key={sub.id}
                                 type="button"
                                 onClick={() => setSelectedSubjectId(String(sub.id))}
-                                className={`text-left px-3.5 py-3 rounded-lg border transition-colors cursor-pointer ${
+                                className={`text-left px-3.5 py-3 rounded-lg border transition-all cursor-pointer ${
                                   isSelected
-                                    ? 'bg-canvas border-primary ring-1 ring-primary'
-                                    : 'bg-surface hover:bg-canvas border-border-default'
+                                    ? 'border-zinc-900 bg-zinc-100/70 dark:border-zinc-200 dark:bg-zinc-800/70 ring-1 ring-zinc-900/15 dark:ring-zinc-200/20'
+                                    : 'bg-white dark:bg-zinc-900/50 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 border-zinc-200 dark:border-white/[0.08]'
                                 } ${!hasDocs ? 'opacity-60' : ''}`}
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary">
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
                                     <span
                                       className="w-2 h-2 rounded-full shrink-0"
-                                      style={{ backgroundColor: sub.colorHex || '#0D9488' }}
+                                      style={{ backgroundColor: sub.colorHex || '#2563EB' }}
                                     />
-                                    <span>{sub.code || 'MÔN'}</span>
+                                    <span>{sub.code || 'SUB'}</span>
                                   </span>
-                                  <span className="text-[11px] text-text-muted tabular-nums">
-                                    {docCount} tài liệu
+                                  <span className="text-[11px] text-zinc-400 dark:text-zinc-500 tabular-nums">
+                                    {t('common.documentsCount', { count: docCount })}
                                   </span>
                                 </div>
-                                <div className="text-sm font-medium text-text-primary truncate mt-1">
+                                <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate mt-1">
                                   {sub.title}
                                 </div>
                               </button>
@@ -478,19 +486,19 @@ export default function MockExamPage() {
                       </section>
 
                       {/* 2. Question count & difficulty breakdown */}
-                      <section className="p-5 space-y-4">
+                      <section className="p-5 sm:p-6 space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div>
-                            <h2 className="text-sm font-semibold text-text-primary">
-                              Số lượng câu hỏi
+                            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                              {t('quiz.mockCountLabel')}
                             </h2>
-                            <p className="text-xs text-text-muted mt-0.5 tabular-nums">
-                              Tổng {totalQuestions} / 40 câu
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                              {t('quiz.mockTotalLimit', { total: totalQuestions })}
                             </p>
                           </div>
 
                           {/* Clean segmented presets */}
-                          <div className="inline-flex items-center rounded-lg border border-border-default bg-canvas p-0.5">
+                          <div className="inline-flex items-center rounded-lg border border-zinc-200/70 dark:border-white/[0.06] bg-zinc-100 dark:bg-zinc-900 p-1">
                             {TOTAL_PRESETS.map((preset) => {
                               const isPresetActive =
                                 easyCount === preset.easy &&
@@ -505,13 +513,13 @@ export default function MockExamPage() {
                                     setMediumCount(preset.medium);
                                     setHardCount(preset.hard);
                                   }}
-                                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                                  className={`px-3 py-1 rounded-md text-xs transition-all cursor-pointer ${
                                     isPresetActive
-                                      ? 'bg-surface text-text-primary shadow-2xs'
-                                      : 'text-text-secondary hover:text-text-primary'
+                                      ? 'bg-white text-zinc-900 font-semibold shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
+                                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 font-medium'
                                   }`}
                                 >
-                                  {preset.label}
+                                  {preset.easy + preset.medium + preset.hard} {t('common.questions')}
                                 </button>
                               );
                             })}
@@ -519,27 +527,27 @@ export default function MockExamPage() {
                         </div>
 
                         {/* Neutral table-style difficulty rows */}
-                        <div className="rounded-lg border border-border-default divide-y divide-border-subtle overflow-hidden">
+                        <div className="rounded-lg border border-zinc-200/90 dark:border-white/[0.08] divide-y divide-zinc-100 dark:divide-white/[0.06] overflow-hidden">
                           {(
                             [
                               {
                                 key: 'easy' as Difficulty,
-                                label: 'Dễ',
-                                desc: 'Nhận biết, định nghĩa, khái niệm cơ bản',
+                                label: t('quiz.easy'),
+                                desc: t('quiz.mockEasyDesc'),
                                 value: easyCount,
                                 setter: setEasyCount,
                               },
                               {
                                 key: 'medium' as Difficulty,
-                                label: 'Trung bình',
-                                desc: 'Thông hiểu, so sánh, phân tích tính chất',
+                                label: t('quiz.medium'),
+                                desc: t('quiz.mockMediumDesc'),
                                 value: mediumCount,
                                 setter: setMediumCount,
                               },
                               {
                                 key: 'hard' as Difficulty,
-                                label: 'Khó',
-                                desc: 'Vận dụng cao, bài tập tình huống, suy luận',
+                                label: t('quiz.hard'),
+                                desc: t('quiz.mockHardDesc'),
                                 value: hardCount,
                                 setter: setHardCount,
                               },
@@ -547,24 +555,24 @@ export default function MockExamPage() {
                           ).map((item) => (
                             <div
                               key={item.key}
-                              className="flex items-center justify-between gap-4 px-4 py-3 bg-surface"
+                              className="flex items-center justify-between gap-4 px-4 py-3 bg-white dark:bg-zinc-900/50"
                             >
                               <div className="min-w-0">
-                                <div className="text-sm font-medium text-text-primary">
+                                <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                                   {item.label}
                                 </div>
-                                <div className="text-xs text-text-muted truncate">
+                                <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                                   {item.desc}
                                 </div>
                               </div>
 
-                              <div className="inline-flex items-center rounded-lg border border-border-default bg-canvas shrink-0">
+                              <div className="inline-flex items-center rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-zinc-950/60 shrink-0">
                                 <button
                                   type="button"
                                   onClick={() => adjustCount(item.key, -1)}
                                   disabled={item.value <= 0}
-                                  className="w-8 h-8 flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
-                                  aria-label={`Giảm số câu ${item.label}`}
+                                  className="w-8 h-8 flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 disabled:opacity-30 cursor-pointer"
+                                  aria-label={`- ${item.label}`}
                                 >
                                   <Minus size={14} />
                                 </button>
@@ -583,14 +591,14 @@ export default function MockExamPage() {
                                       item.setter(parsed);
                                     }
                                   }}
-                                  className="w-11 h-8 text-center text-sm font-semibold tabular-nums text-text-primary bg-surface border-x border-border-default focus:outline-none"
+                                  className="w-11 h-8 text-center text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100 bg-white dark:bg-zinc-900 border-x border-zinc-200 dark:border-white/[0.08] focus:outline-none"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => adjustCount(item.key, 1)}
                                   disabled={totalQuestions >= 40 || item.value >= 30}
-                                  className="w-8 h-8 flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
-                                  aria-label={`Tăng số câu ${item.label}`}
+                                  className="w-8 h-8 flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 disabled:opacity-30 cursor-pointer"
+                                  aria-label={`+ ${item.label}`}
                                 >
                                   <Plus size={14} />
                                 </button>
@@ -601,36 +609,36 @@ export default function MockExamPage() {
                       </section>
 
                       {/* 3. Time limit */}
-                      <section className="p-5">
+                      <section className="p-5 sm:p-6">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div>
-                            <h2 className="text-sm font-semibold text-text-primary">
-                              Thời gian làm bài
+                            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                              {t('quiz.mockTimeLabel')}
                             </h2>
-                            <p className="text-xs text-text-muted mt-0.5">
-                              Đồng hồ đếm ngược, tự động nộp bài khi hết giờ
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                              {t('quiz.mockTimeHint')}
                             </p>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex items-center rounded-lg border border-border-default bg-canvas p-0.5">
+                            <div className="inline-flex items-center rounded-lg border border-zinc-200/70 dark:border-white/[0.06] bg-zinc-100 dark:bg-zinc-900 p-1">
                               {TIME_PRESETS.map((mins) => (
                                 <button
                                   key={mins}
                                   type="button"
                                   onClick={() => setDurationMinutes(mins)}
-                                  className={`px-2.5 py-1 rounded-md text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                                  className={`px-2.5 py-1 rounded-md text-xs tabular-nums transition-all cursor-pointer ${
                                     durationMinutes === mins
-                                      ? 'bg-surface text-text-primary shadow-2xs'
-                                      : 'text-text-secondary hover:text-text-primary'
+                                      ? 'bg-white text-zinc-900 font-semibold shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
+                                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 font-medium'
                                   }`}
                                 >
-                                  {mins}p
+                                  {mins}m
                                 </button>
                               ))}
                             </div>
 
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border-default bg-surface">
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-zinc-950/60">
                               <input
                                 id="custom-duration"
                                 type="number"
@@ -642,9 +650,9 @@ export default function MockExamPage() {
                                     Math.max(1, Math.min(180, parseInt(e.target.value || '1', 10) || 1))
                                   )
                                 }
-                                className="w-12 text-center text-xs font-semibold tabular-nums text-text-primary bg-transparent focus:outline-none"
+                                className="w-12 text-center text-xs font-semibold tabular-nums text-zinc-900 dark:text-zinc-100 bg-transparent focus:outline-none"
                               />
-                              <span className="text-xs text-text-muted">phút</span>
+                              <span className="text-xs text-zinc-500 dark:text-zinc-400">{t('common.minutes')}</span>
                             </div>
                           </div>
                         </div>
@@ -652,45 +660,45 @@ export default function MockExamPage() {
                     </div>
 
                     {/* Right: Minimal Exam Summary Ticket */}
-                    <aside className="lg:col-span-4 bg-surface border border-border-default rounded-xl p-5 space-y-5">
+                    <aside className="lg:col-span-4 lg:sticky lg:top-6 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-xl p-5 sm:p-6 space-y-5">
                       <div>
-                        <h2 className="text-sm font-semibold text-text-primary">
-                          Thông tin đề thi
+                        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                          {t('quiz.mockSummaryTitle')}
                         </h2>
-                        <p className="text-xs text-text-muted mt-0.5">
-                          Kiểm tra cấu hình trước khi bắt đầu tính giờ.
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                          {t('quiz.mockSummarySubtitle')}
                         </p>
                       </div>
 
-                      <dl className="space-y-3 text-sm border-y border-border-subtle py-4">
+                      <dl className="space-y-3 text-sm border-y border-zinc-100 dark:border-white/[0.06] py-4">
                         <div className="flex items-start justify-between gap-3">
-                          <dt className="text-xs text-text-muted shrink-0">Môn thi</dt>
-                          <dd className="text-xs font-semibold text-text-primary text-right">
-                            {selectedSubject ? selectedSubject.title : 'Chưa chọn'}
+                          <dt className="text-xs text-zinc-500 dark:text-zinc-400 shrink-0">{t('quiz.mockSummarySubject')}</dt>
+                          <dd className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 text-right">
+                            {selectedSubject ? selectedSubject.title : '—'}
                           </dd>
                         </div>
                         <div className="flex items-center justify-between gap-3">
-                          <dt className="text-xs text-text-muted">Tổng số câu</dt>
-                          <dd className="text-xs font-semibold text-text-primary tabular-nums">
-                            {totalQuestions} câu
+                          <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('quiz.mockSummaryTotal')}</dt>
+                          <dd className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                            {totalQuestions} {t('common.questions')}
                           </dd>
                         </div>
                         <div className="flex items-center justify-between gap-3">
-                          <dt className="text-xs text-text-muted">Cơ cấu</dt>
-                          <dd className="text-xs text-text-secondary tabular-nums">
-                            {easyCount} dễ · {mediumCount} TB · {hardCount} khó
+                          <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('quiz.mockSummaryBreakdown')}</dt>
+                          <dd className="text-xs text-zinc-600 dark:text-zinc-300 tabular-nums">
+                            {easyCount} {t('quiz.easy')} · {mediumCount} {t('quiz.medium')} · {hardCount} {t('quiz.hard')}
                           </dd>
                         </div>
                         <div className="flex items-center justify-between gap-3">
-                          <dt className="text-xs text-text-muted">Thời gian</dt>
-                          <dd className="text-xs font-semibold text-text-primary tabular-nums">
-                            {durationMinutes} phút
+                          <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('quiz.mockSummaryDuration')}</dt>
+                          <dd className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                            {durationMinutes} {t('common.minutes')}
                           </dd>
                         </div>
                         <div className="flex items-center justify-between gap-3">
-                          <dt className="text-xs text-text-muted">Hình thức</dt>
-                          <dd className="text-xs text-text-secondary">
-                            Trắc nghiệm 4 đáp án
+                          <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('quiz.mockSummaryFormat')}</dt>
+                          <dd className="text-xs text-zinc-600 dark:text-zinc-300">
+                            {t('quiz.mockSummaryFormatValue')}
                           </dd>
                         </div>
                       </dl>
@@ -705,24 +713,24 @@ export default function MockExamPage() {
                             (selectedSubject.totalDocuments ?? 0) === 0 ||
                             totalQuestions < 1
                           }
-                          className="btn btn-primary w-full py-2.5 text-sm font-semibold justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="w-full h-11 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {isGenerating ? (
                             <>
                               <Loader2 size={16} className="animate-spin" />
-                              <span>Đang tạo đề thi...</span>
+                              <span>{t('quiz.mockGenerating')}</span>
                             </>
                           ) : (
                             <>
                               <Play size={15} />
-                              <span>Tạo đề &amp; Bắt đầu thi</span>
+                              <span>{t('quiz.mockStartButton')}</span>
                             </>
                           )}
                         </button>
 
                         {selectedSubject && (selectedSubject.totalDocuments ?? 0) === 0 && (
                           <p className="text-xs text-rose-600 dark:text-rose-400 text-center">
-                            Môn học này chưa có tài liệu. Hãy tải tài liệu lên trước.
+                            {t('quiz.mockNoDocsWarning')}
                           </p>
                         )}
                       </div>
@@ -738,15 +746,15 @@ export default function MockExamPage() {
             {phase === 'taking' && exam && activeQuestion && (
               <div className="w-full min-h-[calc(100vh-112px)] flex flex-col gap-4">
                 {/* Sticky Exam Header Bar */}
-                <div className="sticky top-0 z-20 bg-surface/95 backdrop-blur-xs border border-border-default rounded-2xl px-4 sm:px-5 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="sticky top-0 z-20 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xs border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl px-4 sm:px-5 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
                   <div className="min-w-0">
-                    <h2 className="text-sm sm:text-base font-bold text-text-primary truncate">
+                    <h2 className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                       {exam.subjectTitle}
                     </h2>
-                    <p className="text-xs text-text-muted mt-0.5">
-                      Đã làm <strong className="text-text-primary">{answeredCount}/{exam.totalQuestions}</strong> câu
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                      {t('quiz.mockAnswered', { answered: answeredCount, total: exam.totalQuestions })}
                       {flaggedIds.size > 0 && (
-                        <> · Đánh dấu xem lại: <strong className="text-amber-600">{flaggedIds.size}</strong></>
+                        <> · {t('quiz.mockFlagged', { count: flaggedIds.size })}</>
                       )}
                     </p>
                   </div>
@@ -754,12 +762,12 @@ export default function MockExamPage() {
                   <div className="flex items-center gap-3 shrink-0">
                     {/* Live Countdown Timer */}
                     <div
-                      className={`px-3.5 py-2 rounded-xl border font-mono text-base font-bold inline-flex items-center gap-2 transition-colors ${
+                      className={`px-3.5 py-2 rounded-xl border font-mono text-base font-bold tabular-nums inline-flex items-center gap-2 transition-colors ${
                         isTimeCritical
                           ? 'bg-rose-500/10 border-rose-500/40 text-rose-600 dark:text-rose-400 animate-pulse'
                           : isTimeWarning
                           ? 'bg-amber-500/10 border-amber-500/40 text-amber-600 dark:text-amber-400'
-                          : 'bg-canvas border-border-default text-text-primary'
+                          : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-white/[0.08] text-zinc-900 dark:text-zinc-100'
                       }`}
                     >
                       <Clock size={16} />
@@ -769,9 +777,9 @@ export default function MockExamPage() {
                     <button
                       type="button"
                       onClick={() => setIsSubmitModalOpen(true)}
-                      className="btn btn-primary px-4 py-2 text-xs sm:text-sm font-semibold cursor-pointer"
+                      className="h-10 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs sm:text-sm font-medium transition-colors cursor-pointer"
                     >
-                      Nộp bài
+                      {t('quiz.mockSubmit')}
                     </button>
                   </div>
                 </div>
@@ -779,15 +787,15 @@ export default function MockExamPage() {
                 {/* Full-height 2-Column Exam Workspace */}
                 <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                   {/* Left: Full-screen Current Question Card */}
-                  <div className="lg:col-span-9 xl:col-span-9 bg-surface border border-border-default rounded-2xl p-6 sm:p-8 shadow-2xs flex flex-col justify-between gap-6">
+                  <div className="lg:col-span-9 xl:col-span-9 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
                     <div className="space-y-6">
                       {/* Question Meta (không hiện mức độ Dễ/TB/Khó lúc đang làm bài) */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-border-subtle">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-zinc-100 dark:border-white/[0.06]">
                         <div className="flex items-center gap-2.5 flex-wrap">
-                          <span className="text-base font-bold text-primary">
-                            Câu {currentIndex + 1} / {exam.totalQuestions}
+                          <span className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                            {t('quiz.mockQuestionOf', { current: currentIndex + 1, total: exam.totalQuestions })}
                           </span>
-                          <span className="text-xs text-text-muted inline-flex items-center gap-1 max-w-[280px] truncate">
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1 max-w-[280px] truncate">
                             <FileText size={12} className="shrink-0" />
                             <span className="truncate">{activeQuestion.documentTitle}</span>
                           </span>
@@ -799,18 +807,18 @@ export default function MockExamPage() {
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
                             flaggedIds.has(activeQuestion.id)
                               ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40'
-                              : 'bg-canvas text-text-secondary hover:text-text-primary border-border-default'
+                              : 'bg-zinc-50 dark:bg-zinc-950/60 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 border-zinc-200 dark:border-white/[0.08]'
                           }`}
                         >
                           <Flag size={13} />
                           <span>
-                            {flaggedIds.has(activeQuestion.id) ? 'Đã đánh dấu' : 'Đánh dấu xem lại'}
+                            {flaggedIds.has(activeQuestion.id) ? t('quiz.mockFlaggedButton') : t('quiz.mockFlagButton')}
                           </span>
                         </button>
                       </div>
 
                       {/* Question Stem */}
-                      <div className="text-base sm:text-lg font-medium text-text-primary leading-relaxed">
+                      <div className="text-base sm:text-lg font-medium text-zinc-900 dark:text-zinc-100 leading-relaxed">
                         <RichText content={activeQuestion.question} className="text-base sm:text-[17px] leading-8" />
                       </div>
 
@@ -826,20 +834,20 @@ export default function MockExamPage() {
                               onClick={() => handleSelectOption(activeQuestion.id, opt.id)}
                               className={`w-full text-left p-4 sm:p-5 rounded-xl border transition-all cursor-pointer flex items-start gap-3.5 ${
                                 isChosen
-                                  ? 'bg-primary-subtle/70 border-primary ring-2 ring-primary-500/15'
-                                  : 'bg-canvas hover:bg-surface-hover border-border-default'
+                                  ? 'bg-zinc-100/70 dark:bg-zinc-800/70 border-zinc-900 dark:border-zinc-200 ring-1 ring-zinc-900/15 dark:ring-zinc-200/20'
+                                  : 'bg-zinc-50/60 dark:bg-zinc-950/50 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 border-zinc-200 dark:border-white/[0.08]'
                               }`}
                             >
                               <span
                                 className={`w-8 h-8 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
                                   isChosen
-                                    ? 'bg-primary text-white'
-                                    : 'bg-surface text-text-secondary border border-border-default'
+                                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-white/[0.08]'
                                 }`}
                               >
                                 {letter}
                               </span>
-                              <div className="flex-1 text-sm sm:text-[15px] text-text-primary pt-0.5">
+                              <div className="flex-1 text-sm sm:text-[15px] text-zinc-900 dark:text-zinc-100 pt-0.5">
                                 <RichText content={opt.text} className="text-sm sm:text-[15px] leading-6" />
                               </div>
                             </button>
@@ -849,15 +857,15 @@ export default function MockExamPage() {
                     </div>
 
                     {/* Prev / Next Navigation anchored at bottom */}
-                    <div className="flex items-center justify-between pt-5 border-t border-border-subtle">
+                    <div className="flex items-center justify-between pt-5 border-t border-zinc-100 dark:border-white/[0.06]">
                       <button
                         type="button"
                         onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
                         disabled={currentIndex === 0}
-                        className="btn btn-secondary px-4 py-2.5 text-xs sm:text-sm font-semibold gap-1.5 disabled:opacity-40 cursor-pointer"
+                        className="h-10 px-4 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer transition-colors"
                       >
                         <ChevronLeft size={16} />
-                        <span>Câu trước</span>
+                        <span>{t('quiz.mockPrevQuestion')}</span>
                       </button>
 
                       {currentIndex < exam.totalQuestions - 1 ? (
@@ -866,32 +874,32 @@ export default function MockExamPage() {
                           onClick={() =>
                             setCurrentIndex((prev) => Math.min(exam.totalQuestions - 1, prev + 1))
                           }
-                          className="btn btn-primary px-5 py-2.5 text-xs sm:text-sm font-semibold gap-1.5 cursor-pointer"
+                          className="h-10 px-5 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
-                          <span>Câu tiếp theo</span>
+                          <span>{t('quiz.mockNextQuestion')}</span>
                           <ChevronRight size={16} />
                         </button>
                       ) : (
                         <button
                           type="button"
                           onClick={() => setIsSubmitModalOpen(true)}
-                          className="btn btn-primary px-5 py-2.5 text-xs sm:text-sm font-semibold gap-1.5 cursor-pointer"
+                          className="h-10 px-5 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <CheckCircle2 size={16} />
-                          <span>Hoàn thành &amp; Nộp bài</span>
+                          <span>{t('quiz.mockFinishSubmit')}</span>
                         </button>
                       )}
                     </div>
                   </div>
 
                   {/* Right: Question Navigator Grid */}
-                  <aside className="lg:col-span-3 xl:col-span-3 bg-surface border border-border-default rounded-2xl p-5 shadow-2xs flex flex-col justify-between gap-4">
+                  <aside className="lg:col-span-3 xl:col-span-3 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-5 flex flex-col justify-between gap-4">
                     <div className="space-y-4">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-                          Bảng câu hỏi
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                          {t('quiz.mockQuestionMap')}
                         </h3>
-                        <span className="text-xs font-semibold text-primary">
+                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
                           {answeredCount}/{exam.totalQuestions}
                         </span>
                       </div>
@@ -906,19 +914,19 @@ export default function MockExamPage() {
                               key={q.id}
                               type="button"
                               onClick={() => setCurrentIndex(idx)}
-                              className={`relative h-10 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center justify-center ${
+                              className={`relative h-10 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center justify-center tabular-nums ${
                                 isCurrent
-                                  ? 'bg-primary text-white border-primary ring-2 ring-primary-500/30'
+                                  ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100 ring-2 ring-zinc-900/20 dark:ring-zinc-100/25'
                                   : isAnswered
-                                  ? 'bg-primary-subtle text-primary border-primary/40'
-                                  : 'bg-canvas text-text-secondary hover:text-text-primary border-border-default'
+                                  ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border-zinc-300 dark:border-zinc-700'
+                                  : 'bg-zinc-50 dark:bg-zinc-950/60 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 border-zinc-200 dark:border-white/[0.08]'
                               }`}
                             >
                               {idx + 1}
                               {isFlagged && (
                                 <span
-                                  className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500 border-2 border-surface"
-                                  title="Đã đánh dấu xem lại"
+                                  className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500 border-2 border-white dark:border-zinc-900"
+                                  title={t('quiz.mockFlaggedButton')}
                                 />
                               )}
                             </button>
@@ -928,18 +936,18 @@ export default function MockExamPage() {
                     </div>
 
                     {/* Legend */}
-                    <div className="pt-4 border-t border-border-subtle space-y-2 text-xs text-text-muted">
+                    <div className="pt-4 border-t border-zinc-100 dark:border-white/[0.06] space-y-2 text-xs text-zinc-500 dark:text-zinc-400">
                       <div className="flex items-center gap-2">
-                        <span className="w-3.5 h-3.5 rounded bg-primary-subtle border border-primary/40 inline-block" />
-                        <span>Đã trả lời ({answeredCount})</span>
+                        <span className="w-3.5 h-3.5 rounded bg-zinc-200/80 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 inline-block" />
+                        <span>{t('quiz.mockLegendAnswered', { count: answeredCount })}</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="w-3.5 h-3.5 rounded bg-canvas border border-border-default inline-block" />
-                        <span>Chưa làm ({exam.totalQuestions - answeredCount})</span>
+                        <span className="w-3.5 h-3.5 rounded bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-white/[0.08] inline-block" />
+                        <span>{t('quiz.mockLegendUnanswered', { count: exam.totalQuestions - answeredCount })}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="w-3 h-3 rounded-full bg-amber-500 inline-block" />
-                        <span>Đánh dấu xem lại ({flaggedIds.size})</span>
+                        <span>{t('quiz.mockLegendFlagged', { count: flaggedIds.size })}</span>
                       </div>
                     </div>
                   </aside>
@@ -953,39 +961,39 @@ export default function MockExamPage() {
             {phase === 'result' && exam && (
               <div className="max-w-5xl mx-auto w-full space-y-6 pb-10">
                 {/* Score Summary Card */}
-                <section className="bg-surface border border-border-default rounded-2xl p-6 shadow-xs">
+                <section className="bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-6">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                     <div className="flex items-center gap-4">
-                      <div className="w-16 h-16 rounded-2xl bg-primary-subtle text-primary flex items-center justify-center shrink-0">
+                      <div className="w-16 h-16 rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 flex items-center justify-center shrink-0">
                         <Trophy size={30} />
                       </div>
                       <div>
-                        <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                          Kết quả bài thi thử · {exam.subjectTitle}
+                        <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                          {t('quiz.mockResultHeader', { subject: exam.subjectTitle })}
                         </div>
                         <div className="flex items-baseline gap-2 mt-1">
-                          <span className="text-3xl font-extrabold text-primary">
+                          <span className="text-3xl font-extrabold text-zinc-900 dark:text-zinc-100 tabular-nums">
                             {resultStats.score10.toFixed(2)}
                           </span>
-                          <span className="text-sm font-medium text-text-muted">/ 10 điểm</span>
-                          <span className="ml-2 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary-subtle text-primary">
-                            {resultStats.percent}% chính xác
+                          <span className="text-sm font-medium text-zinc-500 dark:text-zinc-400">{t('quiz.mockScoreUnit')}</span>
+                          <span className="ml-2 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 tabular-nums">
+                            {t('quiz.mockAccuracy', { percent: resultStats.percent })}
                           </span>
                         </div>
-                        <div className="text-xs text-text-muted mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
                           <span>
-                            Thời gian làm:{' '}
-                            <strong className="text-text-primary">
+                            {t('quiz.mockTimeSpent')}{' '}
+                            <strong className="text-zinc-900 dark:text-zinc-100 tabular-nums">
                               {formatTime(elapsedSeconds)} / {exam.durationMinutes}:00
                             </strong>
                           </span>
                           <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                            Đúng: {resultStats.correct}
+                            {t('quiz.mockCorrect', { count: resultStats.correct })}
                           </span>
                           <span className="text-rose-600 dark:text-rose-400 font-medium">
-                            Sai: {resultStats.wrong}
+                            {t('quiz.mockWrong', { count: resultStats.wrong })}
                           </span>
-                          <span>Bỏ trống: {resultStats.unanswered}</span>
+                          <span>{t('quiz.mockUnanswered', { count: resultStats.unanswered })}</span>
                         </div>
                       </div>
                     </div>
@@ -994,24 +1002,24 @@ export default function MockExamPage() {
                       <button
                         type="button"
                         onClick={handleRetakeSameExam}
-                        className="btn btn-secondary px-4 py-2 text-xs font-semibold gap-1.5 cursor-pointer"
+                        className="h-9 px-3.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <RotateCcw size={14} />
-                        <span>Làm lại đề này</span>
+                        <span>{t('quiz.mockRetakeSame')}</span>
                       </button>
                       <button
                         type="button"
                         onClick={handleNewExam}
-                        className="btn btn-primary px-4 py-2 text-xs font-semibold gap-1.5 cursor-pointer"
+                        className="h-9 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
-                        <Sparkles size={14} />
-                        <span>Tạo đề mới</span>
+                        <Plus size={14} />
+                        <span>{t('quiz.mockCreateNew')}</span>
                       </button>
                     </div>
                   </div>
 
                   {/* Difficulty Breakdown */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5 pt-5 border-t border-border-subtle">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5 pt-5 border-t border-zinc-100 dark:border-white/[0.06]">
                     {(['easy', 'medium', 'hard'] as Difficulty[]).map((diff) => {
                       const stat = resultStats.byDiff[diff];
                       const meta = DIFFICULTY_META[diff];
@@ -1019,17 +1027,17 @@ export default function MockExamPage() {
                       return (
                         <div
                           key={diff}
-                          className="p-3 rounded-xl bg-canvas border border-border-subtle flex items-center justify-between"
+                          className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/70 dark:border-white/[0.06] flex items-center justify-between"
                         >
                           <div className="flex items-center gap-2">
                             <span className={`w-2.5 h-2.5 rounded-full ${meta.dotClass}`} />
-                            <span className="text-xs font-semibold text-text-primary">
-                              Mức {meta.label}
+                            <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                              {t(`quiz.${diff}`)}
                             </span>
                           </div>
-                          <div className="text-xs font-bold text-text-primary">
+                          <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
                             {stat.correct}/{stat.total}{' '}
-                            <span className="text-text-muted font-normal">({pct}%)</span>
+                            <span className="text-zinc-500 dark:text-zinc-400 font-normal">({pct}%)</span>
                           </div>
                         </div>
                       );
@@ -1039,26 +1047,26 @@ export default function MockExamPage() {
 
                 {/* Review Filter Tabs */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-base font-bold text-text-primary">
-                    Chi tiết đáp án &amp; giải thích
+                  <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                    {t('quiz.mockReviewTitle')}
                   </h3>
-                  <div className="flex items-center gap-1.5 bg-surface p-1 rounded-xl border border-border-default">
+                  <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-1 rounded-lg border border-zinc-200/80 dark:border-white/[0.06]">
                     {(
                       [
-                        { id: 'all' as ReviewFilter, label: `Tất cả (${exam.totalQuestions})` },
-                        { id: 'wrong' as ReviewFilter, label: `Làm sai (${resultStats.wrong})` },
-                        { id: 'correct' as ReviewFilter, label: `Làm đúng (${resultStats.correct})` },
-                        { id: 'unanswered' as ReviewFilter, label: `Bỏ trống (${resultStats.unanswered})` },
+                        { id: 'all' as ReviewFilter, label: t('quiz.mockFilterAll', { count: exam.totalQuestions }) },
+                        { id: 'wrong' as ReviewFilter, label: t('quiz.mockFilterWrong', { count: resultStats.wrong }) },
+                        { id: 'correct' as ReviewFilter, label: t('quiz.mockFilterCorrect', { count: resultStats.correct }) },
+                        { id: 'unanswered' as ReviewFilter, label: t('quiz.mockFilterUnanswered', { count: resultStats.unanswered }) },
                       ]
                     ).map((tab) => (
                       <button
                         key={tab.id}
                         type="button"
                         onClick={() => setReviewFilter(tab.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-md text-xs transition-all cursor-pointer ${
                           reviewFilter === tab.id
-                            ? 'bg-primary text-white'
-                            : 'text-text-secondary hover:text-text-primary'
+                            ? 'bg-white text-zinc-900 font-semibold shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
+                            : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 font-medium'
                         }`}
                       >
                         {tab.label}
@@ -1070,54 +1078,54 @@ export default function MockExamPage() {
                 {/* Detailed Questions List */}
                 <div className="space-y-4">
                   {filteredReviewQuestions.length === 0 ? (
-                    <div className="bg-surface border border-border-default rounded-2xl p-8 text-center text-sm text-text-muted">
-                      Không có câu hỏi nào trong mục lọc này.
+                    <div className="bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                      {t('dashboard.commandNoResults')}
                     </div>
                   ) : (
                     filteredReviewQuestions.map(({ q, idx, chosenId, status }) => (
                       <article
                         key={q.id}
-                        className="bg-surface border border-border-default rounded-2xl p-5 shadow-2xs space-y-4"
+                        className="bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-5 space-y-4"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-bold text-text-primary">
-                              Câu {idx + 1}
+                            <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                              {t('quiz.mockQuestionOf', { current: idx + 1, total: exam.totalQuestions })}
                             </span>
                             <span
                               className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
                                 DIFFICULTY_META[q.difficulty].badgeClass
                               }`}
                             >
-                              {DIFFICULTY_META[q.difficulty].label}
+                              {t(`quiz.${q.difficulty}`)}
                             </span>
                             {status === 'correct' && (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                                <CheckCircle2 size={14} /> Chính xác
+                                <CheckCircle2 size={14} /> {t('quiz.mockStatusCorrect')}
                               </span>
                             )}
                             {status === 'wrong' && (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 dark:text-rose-400">
-                                <XCircle size={14} /> Chưa chính xác
+                                <XCircle size={14} /> {t('quiz.mockStatusWrong')}
                               </span>
                             )}
                             {status === 'unanswered' && (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
-                                <AlertTriangle size={14} /> Chưa chọn đáp án
+                                <AlertTriangle size={14} /> {t('quiz.mockStatusUnanswered')}
                               </span>
                             )}
                           </div>
 
                           <Link
                             href={`/documents/${q.documentId}`}
-                            className="text-[11px] text-primary hover:underline inline-flex items-center gap-1 max-w-[220px] truncate"
+                            className="text-[11px] text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100 hover:underline inline-flex items-center gap-1 max-w-[220px] truncate transition-colors"
                           >
                             <FileText size={11} className="shrink-0" />
                             <span className="truncate">{q.documentTitle}</span>
                           </Link>
                         </div>
 
-                        <RichText content={q.question} className="text-sm font-medium text-text-primary leading-6" />
+                        <RichText content={q.question} className="text-sm font-medium text-zinc-900 dark:text-zinc-100 leading-6" />
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {q.options.map((opt, optIdx) => {
@@ -1126,7 +1134,7 @@ export default function MockExamPage() {
                             const isRight = opt.isCorrect;
 
                             let optionStyle =
-                              'bg-canvas border-border-subtle text-text-secondary';
+                              'bg-zinc-50 dark:bg-zinc-950/60 border-zinc-200/80 dark:border-white/[0.06] text-zinc-600 dark:text-zinc-400';
                             if (isRight) {
                               optionStyle =
                                 'bg-emerald-500/10 border-emerald-500/40 text-emerald-800 dark:text-emerald-200 font-medium';
@@ -1156,11 +1164,11 @@ export default function MockExamPage() {
                         </div>
 
                         {q.explanation && (
-                          <div className="p-3.5 rounded-xl bg-primary-subtle/40 border border-primary/20 text-xs sm:text-sm">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-primary mb-1">
-                              Giải thích chi tiết
+                          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-white/[0.08] text-xs sm:text-sm">
+                            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1">
+                              {t('quiz.explanation')}
                             </div>
-                            <RichText content={q.explanation} className="text-xs sm:text-sm text-text-primary leading-6" />
+                            <RichText content={q.explanation} className="text-xs sm:text-sm text-zinc-800 dark:text-zinc-200 leading-6" />
                           </div>
                         )}
                       </article>
@@ -1176,21 +1184,25 @@ export default function MockExamPage() {
       {/* Confirm Submit Modal */}
       <ConfirmModal
         isOpen={isSubmitModalOpen}
-        title="Xác nhận nộp bài thi?"
+        title={t('quiz.mockConfirmTitle')}
         description={
           exam
-            ? answeredCount < exam.totalQuestions
-              ? `Bạn mới hoàn thành ${answeredCount}/${exam.totalQuestions} câu (còn ${
-                  exam.totalQuestions - answeredCount
-                } câu chưa chọn đáp án). Bạn có chắc chắn muốn nộp bài ngay bây giờ?`
-              : `Bạn đã hoàn thành toàn bộ ${exam.totalQuestions}/${exam.totalQuestions} câu hỏi. Xác nhận nộp bài để xem điểm và lời giải chi tiết?`
+            ? t('quiz.mockAnswered', { answered: answeredCount, total: exam.totalQuestions })
             : ''
         }
-        confirmLabel="Nộp bài ngay"
+        confirmLabel={t('quiz.mockConfirmSubmitNow')}
         variant="primary"
         onConfirm={() => finishExam(false)}
         onCancel={() => setIsSubmitModalOpen(false)}
       />
     </div>
+  );
+}
+
+export default function MockExamPage() {
+  return (
+    <Suspense fallback={null}>
+      <MockExamPageContent />
+    </Suspense>
   );
 }

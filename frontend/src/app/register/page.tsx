@@ -1,17 +1,22 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { DocuNestLogo } from '@/components/common/DocuNestLogo';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { AuthLayout } from '@/components/auth/AuthLayout';
+
+const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function RegisterPage() {
   const router = useRouter();
   const { register, loginWithGoogle } = useAuth();
+  const { t } = useLanguage();
 
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -23,30 +28,39 @@ export default function RegisterPage() {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!name.trim() || !email.trim() || !password.trim()) {
-      setErrorMsg('Vui lòng điền đầy đủ các thông tin bắt buộc.');
+    const cleanName = name.trim();
+    const cleanUsername = username.trim().replace(/^@+/, '').toLowerCase();
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!cleanName || !cleanUsername || !cleanEmail || !password.trim()) {
+      setErrorMsg(t('auth.errEmptyRegister'));
       return;
     }
 
-    if (!email.includes('@')) {
-      setErrorMsg('Địa chỉ email không đúng định dạng.');
+    if (!USERNAME_REGEX.test(cleanUsername)) {
+      setErrorMsg(t('auth.errInvalidUsername'));
+      return;
+    }
+
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      setErrorMsg(t('auth.errInvalidEmail'));
       return;
     }
 
     if (password.length < 6) {
-      setErrorMsg('Mật khẩu cần có độ dài tối thiểu 6 ký tự.');
+      setErrorMsg(t('auth.errShortPassword'));
       return;
     }
 
     try {
       setIsSubmitting(true);
-      await register(name.trim(), email.trim(), password);
-      router.push('/');
+      const newUser = await register(cleanName, cleanUsername, cleanEmail, password);
+      router.replace(newUser.role === 'admin' ? '/admin' : '/dashboard');
     } catch (err: unknown) {
       if (err instanceof Error) {
         setErrorMsg(err.message);
       } else {
-        setErrorMsg('Khởi tạo tài khoản không thành công. Vui lòng thử lại.');
+        setErrorMsg(t('auth.errRegisterFailed'));
       }
     } finally {
       setIsSubmitting(false);
@@ -59,45 +73,140 @@ export default function RegisterPage() {
       setIsGoogleSubmitting(true);
       await loginWithGoogle();
     } catch {
-      setErrorMsg('Đăng ký với Google thất bại. Vui lòng thử lại.');
+      setErrorMsg(t('auth.errGoogleRegisterFailed'));
       setIsGoogleSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen w-full bg-white flex flex-col justify-between py-12 px-6">
-      {/* Top bar placeholder for balance */}
-      <div className="w-full max-w-[360px] mx-auto">
-        <Link href="/" className="inline-flex items-center mb-2 group">
-          <DocuNestLogo variant="full" size="sm" wordmarkClassName="text-neutral-900" />
-        </Link>
-      </div>
-
-      {/* Main Content */}
-      <main className="w-full max-w-[360px] mx-auto my-auto space-y-6">
-        {/* Header */}
-        <div className="space-y-1.5">
-          <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
-            Tạo tài khoản DocuNest
-          </h1>
-          <p className="text-sm text-neutral-500 leading-relaxed">
-            Bắt đầu sắp xếp tài liệu và học tập hiệu quả hơn.
-          </p>
-        </div>
-
-        {/* Error message */}
+    <AuthLayout activeTab="register" title={t('auth.registerTitle')}>
+      <div className="space-y-5">
+        {/* Error Alert */}
         {errorMsg && (
-          <div className="p-3 rounded-md bg-red-50 border border-red-200/80 text-xs text-red-600 leading-relaxed">
+          <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200/80 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 leading-relaxed">
             {errorMsg}
           </div>
         )}
 
-        {/* Google OAuth Button */}
+        {/* Registration Form */}
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          {/* Row 1: Full Name + Username (2 columns) */}
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                  {t('auth.fullName')}
+                </label>
+                <input
+                  type="text"
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t('auth.fullNamePlaceholder')}
+                  className="h-11 w-full px-3.5 text-sm text-neutral-900 dark:text-neutral-100 bg-neutral-50/80 dark:bg-neutral-800/50 border border-neutral-200/90 dark:border-neutral-700/80 rounded-xl placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:bg-white dark:focus:bg-neutral-900 focus:border-neutral-900 dark:focus:border-neutral-300 focus:ring-2 focus:ring-neutral-900/10 dark:focus:ring-white/10 transition-all"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                  {t('auth.username')}
+                </label>
+                <div className="h-11 w-full flex items-center rounded-xl bg-neutral-50/80 dark:bg-neutral-800/50 border border-neutral-200/90 dark:border-neutral-700/80 overflow-hidden transition-all focus-within:bg-white dark:focus-within:bg-neutral-900 focus-within:border-neutral-900 dark:focus-within:border-neutral-300 focus-within:ring-2 focus-within:ring-neutral-900/10 dark:focus-within:ring-white/10">
+                  <span className="pl-3 pr-1 text-sm font-mono text-neutral-400 dark:text-neutral-500 select-none">
+                    @
+                  </span>
+                  <input
+                    type="text"
+                    autoComplete="username"
+                    spellCheck={false}
+                    maxLength={24}
+                    value={username}
+                    onChange={(e) =>
+                      setUsername(e.target.value.replace(/^@+/, '').toLowerCase())
+                    }
+                    placeholder={t('auth.usernamePlaceholder')}
+                    className="flex-1 min-w-0 h-full pr-3 text-sm font-mono text-neutral-900 dark:text-neutral-100 bg-transparent placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 leading-snug">
+              {t('auth.usernameRule')}
+            </p>
+          </div>
+
+          {/* Row 2: Email */}
+          <div>
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+              {t('auth.email')}
+            </label>
+            <input
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={t('auth.emailPlaceholder')}
+              className="h-11 w-full px-3.5 text-sm text-neutral-900 dark:text-neutral-100 bg-neutral-50/80 dark:bg-neutral-800/50 border border-neutral-200/90 dark:border-neutral-700/80 rounded-xl placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:bg-white dark:focus:bg-neutral-900 focus:border-neutral-900 dark:focus:border-neutral-300 focus:ring-2 focus:ring-neutral-900/10 dark:focus:ring-white/10 transition-all"
+            />
+          </div>
+
+          {/* Row 3: Password */}
+          <div>
+            <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+              {t('auth.password')}
+            </label>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={t('auth.passwordPlaceholder')}
+                className="h-11 w-full pl-3.5 pr-11 text-sm text-neutral-900 dark:text-neutral-100 bg-neutral-50/80 dark:bg-neutral-800/50 border border-neutral-200/90 dark:border-neutral-700/80 rounded-xl placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:bg-white dark:focus:bg-neutral-900 focus:border-neutral-900 dark:focus:border-neutral-300 focus:ring-2 focus:ring-neutral-900/10 dark:focus:ring-white/10 transition-all"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                tabIndex={-1}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer p-1 rounded-md transition-colors"
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Primary Submit CTA */}
+          <button
+            type="submit"
+            disabled={isSubmitting || isGoogleSubmitting}
+            className="w-full h-11 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:hover:bg-neutral-200 dark:text-neutral-900 text-sm font-medium transition-all active:scale-[0.99] flex items-center justify-center cursor-pointer disabled:opacity-50 mt-2"
+          >
+            {isSubmitting ? (
+              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+            ) : (
+              t('auth.registerButton')
+            )}
+          </button>
+        </form>
+
+        {/* Thin Uppercase Divider */}
+        <div className="relative flex items-center justify-center">
+          <div className="absolute inset-0 flex items-center">
+            <div className="w-full border-t border-neutral-200/80 dark:border-neutral-800" />
+          </div>
+          <span className="relative bg-white dark:bg-neutral-900 px-3 text-[11px] font-medium uppercase tracking-wider text-neutral-400 dark:text-neutral-500 select-none">
+            {t('auth.orContinueWith')}
+          </span>
+        </div>
+
+        {/* Google OAuth Button Below Divider */}
         <button
           type="button"
           onClick={handleGoogleLogin}
           disabled={isGoogleSubmitting || isSubmitting}
-          className="h-10 w-full rounded-md border border-neutral-200 bg-white text-sm font-medium text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300 transition-colors flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
+          className="w-full h-11 rounded-xl bg-white dark:bg-neutral-900/80 border border-neutral-200 dark:border-neutral-700/80 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-sm font-medium transition-all active:scale-[0.99] flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
         >
           {isGoogleSubmitting ? (
             <div className="w-4 h-4 border-2 border-neutral-400 border-t-transparent rounded-full animate-spin" />
@@ -121,101 +230,9 @@ export default function RegisterPage() {
               />
             </svg>
           )}
-          <span>Tiếp tục với Google</span>
+          <span>{t('auth.continueWithGoogle')}</span>
         </button>
-
-        {/* Centered Minimal Divider */}
-        <div className="relative flex items-center justify-center my-5">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-neutral-200" />
-          </div>
-          <span className="relative bg-white px-3 text-xs text-neutral-400 select-none">
-            hoặc tiếp tục với email
-          </span>
-        </div>
-
-        {/* Register Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-              Họ và tên
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Nguyễn Văn A"
-              className="h-10 w-full px-3 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
-              autoFocus
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-              Email
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="sinhvien@edu.vn"
-              className="h-10 w-full px-3 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-              Mật khẩu
-            </label>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Tối thiểu 6 ký tự"
-                className="h-10 w-full pl-3 pr-10 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                tabIndex={-1}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 cursor-pointer p-0.5"
-                title={showPassword ? 'Ẩn mật khẩu' : 'Hiển thị mật khẩu'}
-              >
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={isSubmitting || isGoogleSubmitting}
-            className="h-10 w-full rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-sm font-medium transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 active:scale-[0.99] mt-2"
-          >
-            {isSubmitting ? (
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : (
-              'Tạo tài khoản'
-            )}
-          </button>
-        </form>
-
-        {/* Footer Navigation */}
-        <p className="text-center text-xs text-neutral-500 pt-2">
-          Đã có tài khoản?{' '}
-          <Link
-            href="/login"
-            className="font-medium text-neutral-900 hover:underline underline-offset-4"
-          >
-            Đăng nhập
-          </Link>
-        </p>
-      </main>
-
-      {/* Bottom Legal Note */}
-      <footer className="w-full max-w-[360px] mx-auto text-center text-[11px] text-neutral-400">
-        Bằng việc tạo tài khoản, bạn đồng ý với Điều khoản dịch vụ và Chính sách bảo mật của DocuNest.
-      </footer>
-    </div>
+      </div>
+    </AuthLayout>
   );
 }

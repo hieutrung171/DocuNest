@@ -3,9 +3,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
+from app.routers.admin import router as admin_router
 from app.routers.ai import router as ai_router
 from app.routers.auth import router as auth_router
 from app.routers.documents import router as documents_router
+from app.routers.notes import router as notes_router
+from app.routers.study import router as study_router
 from app.routers.subjects import router as subjects_router
 from app.routers.users import router as users_router
 
@@ -30,12 +33,23 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Routers
+# Routers (mount both root paths and /api/* aliases for compatibility)
 app.include_router(auth_router)
 app.include_router(subjects_router)
 app.include_router(documents_router)
 app.include_router(ai_router)
 app.include_router(users_router)
+app.include_router(study_router)
+app.include_router(notes_router)
+app.include_router(admin_router)
+app.include_router(auth_router, prefix="/api", include_in_schema=False)
+app.include_router(subjects_router, prefix="/api", include_in_schema=False)
+app.include_router(documents_router, prefix="/api", include_in_schema=False)
+app.include_router(ai_router, prefix="/api", include_in_schema=False)
+app.include_router(users_router, prefix="/api", include_in_schema=False)
+app.include_router(study_router, prefix="/api", include_in_schema=False)
+app.include_router(notes_router, prefix="/api", include_in_schema=False)
+app.include_router(admin_router, prefix="/api", include_in_schema=False)
 
 
 @app.get("/health")

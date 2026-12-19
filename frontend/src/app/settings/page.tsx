@@ -19,6 +19,7 @@ import {
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { subjectsApi, usersApi } from '@/lib/api';
 import type { Subject, UserPreferences } from '@/types';
 
@@ -60,6 +61,7 @@ const QUIZ_COUNT_OPTIONS: Array<UserPreferences['default_quiz_count']> = [5, 10,
 export default function SettingsPage() {
   const router = useRouter();
   const { user, isLoading: isAuthLoading, updateUserState, logout } = useAuth();
+  const { t } = useLanguage();
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -256,9 +258,7 @@ export default function SettingsPage() {
 
       <div className="dms-workspace">
         <Header
-          pageTitle="Cài đặt"
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          pageTitle={t('nav.settings')}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
@@ -296,10 +296,10 @@ export default function SettingsPage() {
               <div className="flex items-start justify-between gap-4 border-b border-border-subtle pb-5">
                 <div>
                   <h1 className="text-xl font-semibold tracking-tight text-text-primary">
-                    Cài đặt tài khoản
+                    {t('settings.pageTitle')}
                   </h1>
                   <p className="text-xs text-text-muted mt-1">
-                    Quản lý bảo mật mật khẩu, tùy chọn trợ lý AI và dữ liệu cá nhân.
+                    {t('settings.pageSubtitle')}
                   </p>
                 </div>
                 <Link
@@ -307,7 +307,7 @@ export default function SettingsPage() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default bg-surface text-xs font-medium text-text-primary hover:bg-surface-hover transition-colors shrink-0"
                 >
                   <UserIcon size={14} />
-                  <span>Hồ sơ cá nhân</span>
+                  <span>{t('settings.profileLink')}</span>
                 </Link>
               </div>
 
@@ -318,21 +318,21 @@ export default function SettingsPage() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-text-primary bg-surface border border-border-default hover:bg-surface-hover transition-colors"
                 >
                   <Shield size={13} className="text-text-muted" />
-                  <span>Bảo mật &amp; Mật khẩu</span>
+                  <span>{t('settings.tabSecurity')}</span>
                 </a>
                 <a
                   href="#preferences"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-text-primary bg-surface border border-border-default hover:bg-surface-hover transition-colors"
                 >
                   <Sparkles size={13} className="text-text-muted" />
-                  <span>Tùy chọn học tập &amp; AI</span>
+                  <span>{t('settings.tabPreferences')}</span>
                 </a>
                 <a
                   href="#danger-zone"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-rose-600 dark:text-rose-400 bg-surface border border-rose-500/30 hover:bg-rose-500/10 transition-colors"
                 >
                   <AlertTriangle size={13} />
-                  <span>Dữ liệu &amp; Vùng nguy hiểm</span>
+                  <span>{t('settings.tabDanger')}</span>
                 </a>
               </nav>
 
@@ -348,18 +348,18 @@ export default function SettingsPage() {
                     <div className="flex items-center gap-2">
                       <Shield size={16} className="text-primary" />
                       <h2 className="text-sm font-semibold text-text-primary">
-                        Bảo mật &amp; Mật khẩu
+                        {t('settings.tabSecurity')}
                       </h2>
                     </div>
                     <Link
                       href="/forgot-password"
                       className="text-xs font-medium text-primary hover:underline"
                     >
-                      Quên mật khẩu?
+                      {t('auth.forgotPassword')}
                     </Link>
                   </div>
                   <p className="text-xs text-text-muted mt-1">
-                    Cập nhật mật khẩu định kỳ để giữ an toàn cho tài liệu học tập của bạn. (Nếu bạn đăng nhập bằng Google và chưa có mật khẩu, hãy chọn &ldquo;Quên mật khẩu?&rdquo; để đặt mật khẩu mới.)
+                    {t('settings.securityDesc')}
                   </p>
                 </div>
 
@@ -374,14 +374,14 @@ export default function SettingsPage() {
 
                     <div>
                       <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                        Mật khẩu hiện tại
+                        {t('settings.currentPassword')}
                       </label>
                       <div className="relative">
                         <input
                           type={showCurrentPw ? 'text' : 'password'}
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
-                          placeholder="Nhập mật khẩu hiện tại"
+                          placeholder={t('settings.currentPasswordPlaceholder')}
                           className="h-10 w-full pl-3 pr-10 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
                         />
                         <button
@@ -398,14 +398,14 @@ export default function SettingsPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                          Mật khẩu mới
+                          {t('settings.newPassword')}
                         </label>
                         <div className="relative">
                           <input
                             type={showNewPw ? 'text' : 'password'}
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
-                            placeholder="Tối thiểu 6 ký tự"
+                            placeholder={t('auth.passwordPlaceholder')}
                             className="h-10 w-full pl-3 pr-10 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
                           />
                           <button
@@ -421,13 +421,13 @@ export default function SettingsPage() {
 
                       <div>
                         <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                          Xác nhận mật khẩu mới
+                          {t('settings.confirmNewPassword')}
                         </label>
                         <input
                           type={showNewPw ? 'text' : 'password'}
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="Nhập lại mật khẩu mới"
+                          placeholder={t('auth.confirmPasswordPlaceholder')}
                           className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
                         />
                       </div>
@@ -448,7 +448,7 @@ export default function SettingsPage() {
                       {isChangingPassword && (
                         <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                       )}
-                      <span>{isChangingPassword ? 'Đang cập nhật...' : 'Đổi mật khẩu'}</span>
+                      <span>{isChangingPassword ? t('settings.changingPassword') : t('settings.changePasswordBtn')}</span>
                     </button>
                   </div>
                 </form>
@@ -465,11 +465,11 @@ export default function SettingsPage() {
                   <div className="flex items-center gap-2">
                     <Sparkles size={16} className="text-primary" />
                     <h2 className="text-sm font-semibold text-text-primary">
-                      Tùy chọn học tập &amp; AI
+                      {t('settings.tabPreferences')}
                     </h2>
                   </div>
                   <p className="text-xs text-text-muted mt-1">
-                    Cá nhân hóa cách trợ lý AI tóm tắt tài liệu, tạo câu hỏi trắc nghiệm, đề thi thử và hỏi đáp RAG.
+                    {t('settings.prefsDesc')}
                   </p>
                 </div>
 
@@ -479,10 +479,10 @@ export default function SettingsPage() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <label className="block text-xs font-semibold text-text-primary">
-                          Ngôn ngữ phản hồi mặc định của AI
+                          {t('settings.aiLangLabel')}
                         </label>
                         <p className="text-[11px] text-text-muted mt-0.5">
-                          Áp dụng cho tóm tắt tài liệu, tạo quiz, đề thi thử và hỏi đáp RAG.
+                          {t('settings.aiLangDesc')}
                         </p>
                       </div>
                       <div className="inline-flex rounded-lg border border-border-default p-0.5 bg-canvas self-start">
@@ -495,7 +495,7 @@ export default function SettingsPage() {
                               : 'text-text-muted hover:text-text-primary'
                           }`}
                         >
-                          Tiếng Việt
+                          {t('settings.langVi')}
                         </button>
                         <button
                           type="button"
@@ -506,7 +506,7 @@ export default function SettingsPage() {
                               : 'text-text-muted hover:text-text-primary'
                           }`}
                         >
-                          Tiếng Anh
+                          {t('settings.langEn')}
                         </button>
                       </div>
                     </div>
@@ -515,15 +515,22 @@ export default function SettingsPage() {
                     <div className="space-y-2.5">
                       <div>
                         <label className="block text-xs font-semibold text-text-primary">
-                          Mức độ chi tiết khi tóm tắt tài liệu
+                          {t('settings.summaryDetailLabel')}
                         </label>
                         <p className="text-[11px] text-text-muted mt-0.5">
-                          Chọn độ sâu kiến thức bạn muốn khi AI phân tích bài giảng.
+                          {t('settings.summaryDetailDesc')}
                         </p>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         {SUMMARY_DETAIL_OPTIONS.map((opt) => {
                           const active = prefs.summary_detail === opt.value;
+                          const labelKey =
+                            opt.value === 'concise'
+                              ? 'settings.detailConcise'
+                              : opt.value === 'detailed'
+                              ? 'settings.detailDetailed'
+                              : 'settings.detailStandard';
+                          const descKey = `${labelKey}Desc`;
                           return (
                             <button
                               key={opt.value}
@@ -538,10 +545,10 @@ export default function SettingsPage() {
                               }`}
                             >
                               <div className="text-xs font-semibold text-text-primary">
-                                {opt.label}
+                                {t(labelKey)}
                               </div>
                               <p className="text-[11px] text-text-muted mt-1 leading-relaxed">
-                                {opt.desc}
+                                {t(descKey)}
                               </p>
                             </button>
                           );
@@ -553,10 +560,10 @@ export default function SettingsPage() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <label className="block text-xs font-semibold text-text-primary">
-                          Số lượng câu hỏi mặc định khi tạo Quiz &amp; Thi thử
+                          {t('settings.defaultQuizLabel')}
                         </label>
                         <p className="text-[11px] text-text-muted mt-0.5">
-                          Tự động điền sẵn số câu hỏi gợi ý trong tab Quiz tài liệu và phòng Thi thử.
+                          {t('settings.defaultQuizDesc')}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -575,7 +582,7 @@ export default function SettingsPage() {
                                   : 'border-border-default bg-canvas text-text-secondary hover:text-text-primary'
                               }`}
                             >
-                              {count} câu
+                              {count} {t('common.questions')}
                             </button>
                           );
                         })}
@@ -592,7 +599,7 @@ export default function SettingsPage() {
                       {isSavingPrefs && (
                         <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                       )}
-                      <span>{isSavingPrefs ? 'Đang lưu...' : 'Lưu tùy chọn'}</span>
+                      <span>{isSavingPrefs ? t('common.saving') : t('settings.savePrefsBtn')}</span>
                     </button>
                   </div>
                 </form>
@@ -609,11 +616,11 @@ export default function SettingsPage() {
                   <div className="flex items-center gap-2">
                     <AlertTriangle size={16} className="text-rose-500" />
                     <h2 className="text-sm font-semibold text-text-primary">
-                      Quản lý dữ liệu &amp; Vùng nguy hiểm
+                      {t('settings.dangerTitle')}
                     </h2>
                   </div>
                   <p className="text-xs text-text-muted mt-1">
-                    Sao lưu toàn bộ dữ liệu học tập của bạn hoặc xóa tài khoản vĩnh viễn.
+                    {t('settings.dangerDesc')}
                   </p>
                 </div>
 
@@ -621,10 +628,10 @@ export default function SettingsPage() {
                 <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <h3 className="text-xs font-semibold text-text-primary">
-                      Xuất dữ liệu học tập (JSON)
+                      {t('settings.exportTitle')}
                     </h3>
                     <p className="text-[11px] text-text-muted mt-0.5">
-                      Tải xuống bản sao đầy đủ gồm hồ sơ, tùy chọn AI, môn học, tài liệu, bản tóm tắt, câu hỏi Quiz, Flashcard và lịch sử hỏi đáp.
+                      {t('settings.exportDesc')}
                     </p>
                   </div>
                   <button
@@ -638,7 +645,7 @@ export default function SettingsPage() {
                     ) : (
                       <Download size={14} />
                     )}
-                    <span>{isExporting ? 'Đang xuất...' : 'Xuất dữ liệu'}</span>
+                    <span>{isExporting ? t('settings.exporting') : t('settings.exportBtn')}</span>
                   </button>
                 </div>
 
@@ -646,10 +653,10 @@ export default function SettingsPage() {
                 <div className="p-6 bg-rose-500/[0.04] flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-b-xl">
                   <div>
                     <h3 className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-                      Xóa tài khoản
+                      {t('settings.deleteAccountTitle')}
                     </h3>
                     <p className="text-[11px] text-text-secondary mt-0.5">
-                      Xóa vĩnh viễn tài khoản, toàn bộ môn học, tài liệu tải lên và dữ liệu AI khỏi hệ thống. Hành động này không thể hoàn tác.
+                      {t('settings.deleteAccountDesc')}
                     </p>
                   </div>
                   <button
@@ -663,7 +670,7 @@ export default function SettingsPage() {
                     className="h-9 px-3.5 rounded-lg border border-rose-500/40 bg-surface hover:bg-rose-600 hover:text-white hover:border-rose-600 text-xs font-medium text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
                   >
                     <Trash2 size={14} />
-                    <span>Xóa tài khoản</span>
+                    <span>{t('settings.deleteAccountBtn')}</span>
                   </button>
                 </div>
               </section>

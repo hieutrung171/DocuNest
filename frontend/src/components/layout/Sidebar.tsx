@@ -1,23 +1,29 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Home,
   UploadCloud,
   Folder,
+  Users,
   Plus,
   ChevronLeft,
   ChevronRight,
   Sparkles,
-  HelpCircle,
   ClipboardCheck,
+  Shield,
   Bot,
+  Clock,
+  NotebookPen,
   X,
 } from 'lucide-react';
 import type { Subject } from '@/types';
 import { DocuNestLogo } from '@/components/common/DocuNestLogo';
+import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { documentsApi } from '@/lib/api';
 
 interface SidebarProps {
   isCollapsed: boolean;
@@ -48,20 +54,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const pathname = usePathname();
   const router = useRouter();
+  const { user } = useAuth();
+  const { t } = useLanguage();
+  const [pendingShareCount, setPendingShareCount] = useState(0);
 
-  const isHomeOverview = pathname === '/' && activeNavTab === 'home' && selectedSubjectId === 'all';
-  const isHomeAll = pathname === '/' && activeNavTab === 'all' && selectedSubjectId === 'all';
+  useEffect(() => {
+    if (!user || user.role !== 'user') {
+      setPendingShareCount(0);
+      return;
+    }
+    let active = true;
+    const fetchPendingCount = () => {
+      documentsApi
+        .listSharedWithMe('pending')
+        .then((list) => {
+          if (active) setPendingShareCount(list.length);
+        })
+        .catch(() => {});
+    };
+
+    fetchPendingCount();
+    const handleUpdated = () => fetchPendingCount();
+    window.addEventListener('docunest:shares-updated', handleUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('docunest:shares-updated', handleUpdated);
+    };
+  }, [user, pathname]);
+
+  const isHomeOverview = pathname === '/dashboard' && activeNavTab === 'home' && selectedSubjectId === 'all';
+  const isHomeAll = pathname === '/dashboard' && activeNavTab === 'all' && selectedSubjectId === 'all';
+  const isShared = pathname === '/shared';
   const isSummaries = pathname === '/summaries';
-  const isQuizzes = pathname === '/quizzes';
   const isMockExam = pathname === '/mock-exam';
   const isChat = pathname === '/chat';
+  const isStudy = pathname === '/study';
+  const isNotes = pathname === '/notes';
 
   return (
     <>
       {isMobileOpen && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] z-[190] md:hidden animate-in fade-in duration-fast"
+          className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-[190] md:hidden animate-in fade-in duration-fast"
           aria-hidden="true"
         />
       )}
@@ -77,9 +112,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="dms-sidebar-header">
             {!isCollapsed && (
               <Link
-                href="/"
+                href="/dashboard"
                 onClick={() => {
-                  if (pathname === '/') {
+                  if (pathname === '/dashboard') {
                     onSelectSubject?.('all');
                     onNavTabChange?.('home');
                   }
@@ -87,7 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
                 className="flex items-center overflow-hidden"
               >
-                <DocuNestLogo variant="full" size="md" showTagline />
+                <DocuNestLogo variant="full" size="md" />
               </Link>
             )}
 
@@ -96,8 +131,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={onCloseMobile}
-                  title="Đóng menu"
-                  aria-label="Đóng menu"
+                  title={t('common.closeMenu')}
+                  aria-label={t('common.closeMenu')}
                   className="md:hidden inline-flex items-center justify-center p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface cursor-pointer transition-colors"
                 >
                   <X size={18} />
@@ -107,7 +142,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={onToggleCollapse}
-                title={isCollapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
+                title={isCollapsed ? t('common.expandSidebar') : t('common.collapseSidebar')}
                 className="hidden md:inline-flex items-center justify-center p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface cursor-pointer transition-colors"
               >
                 {isCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
@@ -115,7 +150,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
 
-          {/* The ONLY Prominent Upload Button */}
+          {/* Restrained Minimalist Upload Button */}
           <div className="p-3 pb-2">
             {onOpenUploadModal ? (
               <button
@@ -124,33 +159,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onOpenUploadModal();
                   onCloseMobile?.();
                 }}
-                className={`btn btn-cta w-full shadow-sm cursor-pointer justify-center ${
-                  isCollapsed ? 'p-2' : 'py-2 px-3 text-xs font-semibold'
+                className={`w-full rounded-md bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
+                  isCollapsed ? 'h-9 px-2' : 'h-9 px-3 text-xs'
                 }`}
-                title="Tải lên tài liệu mới"
+                title={t('nav.uploadDocumentTitle')}
               >
-                <UploadCloud size={16} />
-                {!isCollapsed && <span>+ Upload tài liệu</span>}
+                <UploadCloud size={15} />
+                {!isCollapsed && <span>{t('nav.uploadDocument')}</span>}
               </button>
             ) : (
               <Link
-                href="/"
+                href="/dashboard"
                 onClick={onCloseMobile}
-                className={`btn btn-cta w-full shadow-sm cursor-pointer justify-center ${
-                  isCollapsed ? 'p-2' : 'py-2 px-3 text-xs font-semibold'
+                className={`w-full rounded-md bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
+                  isCollapsed ? 'h-9 px-2' : 'h-9 px-3 text-xs'
                 }`}
-                title="Tải lên tài liệu mới"
+                title={t('nav.uploadDocumentTitle')}
               >
-                <UploadCloud size={16} />
-                {!isCollapsed && <span>+ Upload tài liệu</span>}
+                <UploadCloud size={15} />
+                {!isCollapsed && <span>{t('nav.uploadDocument')}</span>}
               </Link>
             )}
           </div>
 
-          {/* Navigation Menu */}
-          <nav className="p-2 space-y-1">
+          {/* Navigation Menu — Monochrome Neutral Icons, Muted Teal Active */}
+          <nav className="p-2 space-y-0.5">
             {/* 1. Trang chủ */}
-            {pathname === '/' && onNavTabChange ? (
+            {pathname === '/dashboard' && onNavTabChange ? (
               <button
                 type="button"
                 onClick={() => {
@@ -158,26 +193,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onNavTabChange('home');
                   onCloseMobile?.();
                 }}
-                className={`nav-item w-full text-left cursor-pointer ${isHomeOverview ? 'active' : ''}`}
-                title="Trang chủ"
+                className={`nav-item group w-full text-left cursor-pointer ${isHomeOverview ? 'active' : ''}`}
+                title={t('nav.home')}
               >
-                <Home size={17} className="shrink-0" />
-                {!isCollapsed && <span className="truncate">Trang chủ</span>}
+                <Home
+                  size={16}
+                  className={`shrink-0 transition-colors ${
+                    isHomeOverview ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  }`}
+                />
+                {!isCollapsed && <span className="truncate">{t('nav.home')}</span>}
               </button>
             ) : (
               <Link
-                href="/"
+                href="/dashboard"
                 onClick={onCloseMobile}
-                className={`nav-item w-full text-left cursor-pointer ${pathname === '/' ? 'active' : ''}`}
-                title="Trang chủ"
+                className={`nav-item group w-full text-left cursor-pointer ${pathname === '/dashboard' ? 'active' : ''}`}
+                title={t('nav.home')}
               >
-                <Home size={17} className="shrink-0" />
-                {!isCollapsed && <span className="truncate">Trang chủ</span>}
+                <Home
+                  size={16}
+                  className={`shrink-0 transition-colors ${
+                    pathname === '/dashboard' ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  }`}
+                />
+                {!isCollapsed && <span className="truncate">{t('nav.home')}</span>}
               </Link>
             )}
 
             {/* 2. Tất cả tài liệu */}
-            {pathname === '/' && onNavTabChange ? (
+            {pathname === '/dashboard' && onNavTabChange ? (
               <button
                 type="button"
                 onClick={() => {
@@ -185,62 +230,131 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onSelectSubject?.('all');
                   onCloseMobile?.();
                 }}
-                className={`nav-item w-full text-left cursor-pointer ${isHomeAll ? 'active' : ''}`}
-                title="Tất cả tài liệu"
+                className={`nav-item group w-full text-left cursor-pointer ${isHomeAll ? 'active' : ''}`}
+                title={t('nav.allDocuments')}
               >
-                <Folder size={17} className="shrink-0" />
-                {!isCollapsed && <span className="truncate">Tất cả tài liệu</span>}
+                <Folder
+                  size={16}
+                  className={`shrink-0 transition-colors ${
+                    isHomeAll ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  }`}
+                />
+                {!isCollapsed && <span className="truncate">{t('nav.allDocuments')}</span>}
               </button>
             ) : (
               <Link
-                href="/?tab=all"
+                href="/dashboard?tab=all"
                 onClick={onCloseMobile}
-                className="nav-item w-full text-left cursor-pointer"
-                title="Tất cả tài liệu"
+                className="nav-item group w-full text-left cursor-pointer"
+                title={t('nav.allDocuments')}
               >
-                <Folder size={17} className="shrink-0" />
-                {!isCollapsed && <span className="truncate">Tất cả tài liệu</span>}
+                <Folder size={16} className="shrink-0 text-zinc-400 group-hover:text-text-primary transition-colors" />
+                {!isCollapsed && <span className="truncate">{t('nav.allDocuments')}</span>}
               </Link>
             )}
 
             <Link
-              href="/summaries"
+              href="/shared"
               onClick={onCloseMobile}
-              className={`nav-item w-full text-left cursor-pointer ${isSummaries ? 'active' : ''}`}
-              title="Tóm tắt tài liệu AI"
+              className={`nav-item group w-full text-left cursor-pointer relative ${isShared ? 'active' : ''}`}
+              title={t('nav.sharedTooltip')}
             >
-              <Sparkles size={17} className="shrink-0 text-cta" />
-              {!isCollapsed && <span className="truncate">Tóm tắt</span>}
+              <span className="relative shrink-0">
+                <Users
+                  size={16}
+                  className={`transition-colors ${
+                    isShared ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  }`}
+                />
+                {isCollapsed && pendingShareCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-teal-500 ring-2 ring-surface" />
+                )}
+              </span>
+              {!isCollapsed && (
+                <>
+                  <span className="truncate flex-1">{t('nav.shared')}</span>
+                  {pendingShareCount > 0 && (
+                    <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/25 shrink-0 leading-none">
+                      {pendingShareCount}
+                    </span>
+                  )}
+                </>
+              )}
             </Link>
 
             <Link
-              href="/quizzes"
+              href="/summaries"
               onClick={onCloseMobile}
-              className={`nav-item w-full text-left cursor-pointer ${isQuizzes ? 'active' : ''}`}
-              title="Ngân hàng Quiz ôn tập"
+              className={`nav-item group w-full text-left cursor-pointer ${isSummaries ? 'active' : ''}`}
+              title={t('nav.summariesTooltip')}
             >
-              <HelpCircle size={17} className="shrink-0 text-secondary" />
-              {!isCollapsed && <span className="truncate">Ngân hàng Quiz</span>}
+              <Sparkles
+                size={16}
+                className={`shrink-0 transition-colors ${
+                  isSummaries ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                }`}
+              />
+              {!isCollapsed && <span className="truncate">{t('nav.summaries')}</span>}
             </Link>
 
             <Link
               href="/mock-exam"
               onClick={onCloseMobile}
-              className={`nav-item w-full text-left cursor-pointer ${isMockExam ? 'active' : ''}`}
-              title="Thi thử tính giờ như đi thi thật"
+              className={`nav-item group w-full text-left cursor-pointer ${isMockExam ? 'active' : ''}`}
+              title={t('nav.mockExamTooltip')}
             >
-              <ClipboardCheck size={17} className="shrink-0 text-amber-500" />
-              {!isCollapsed && <span className="truncate">Thi thử</span>}
+              <ClipboardCheck
+                size={16}
+                className={`shrink-0 transition-colors ${
+                  isMockExam ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                }`}
+              />
+              {!isCollapsed && <span className="truncate">{t('nav.mockExam')}</span>}
             </Link>
 
             <Link
               href="/chat"
               onClick={onCloseMobile}
-              className={`nav-item w-full text-left cursor-pointer ${isChat ? 'active' : ''}`}
-              title="Hỏi đáp AI với tài liệu"
+              className={`nav-item group w-full text-left cursor-pointer ${isChat ? 'active' : ''}`}
+              title={t('nav.chatTooltip')}
             >
-              <Bot size={17} className="shrink-0 text-primary" />
-              {!isCollapsed && <span className="truncate">Hỏi đáp</span>}
+              <Bot
+                size={16}
+                className={`shrink-0 transition-colors ${
+                  isChat ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                }`}
+              />
+              {!isCollapsed && <span className="truncate">{t('nav.chat')}</span>}
+            </Link>
+
+            <Link
+              href="/study"
+              onClick={onCloseMobile}
+              className={`nav-item group w-full text-left cursor-pointer ${isStudy ? 'active' : ''}`}
+              title={t('nav.studyTooltip')}
+            >
+              <Clock
+                size={16}
+                className={`shrink-0 transition-colors ${
+                  isStudy ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                }`}
+              />
+              {!isCollapsed && <span className="truncate">{t('nav.study')}</span>}
+            </Link>
+
+            <Link
+              href="/notes"
+              onClick={onCloseMobile}
+              className={`nav-item group w-full text-left cursor-pointer ${isNotes ? 'active' : ''}`}
+              title={t('nav.notesTooltip')}
+            >
+              <NotebookPen
+                size={16}
+                className={`shrink-0 transition-colors ${
+                  isNotes ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                }`}
+              />
+              {!isCollapsed && <span className="truncate">{t('nav.notes')}</span>}
             </Link>
           </nav>
 
@@ -249,7 +363,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {!isCollapsed && (
               <div className="flex items-center justify-between px-2 py-1.5">
                 <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">
-                  Môn học ({subjects.length})
+                  {t('nav.subjectsHeader', { count: subjects.length })}
                 </span>
                 {onOpenCreateSubject && (
                   <button
@@ -259,7 +373,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onCloseMobile?.();
                     }}
                     className="text-text-muted hover:text-text-primary p-1 rounded-md hover:bg-surface-hover cursor-pointer transition-colors"
-                    title="Tạo môn học mới"
+                    title={t('nav.createSubjectTitle')}
                   >
                     <Plus size={14} />
                   </button>
@@ -269,17 +383,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             <div className="space-y-0.5 mt-1 max-h-[35vh] overflow-y-auto">
               {subjects.map((sub) => {
-                const isSelected = selectedSubjectId === sub.id && activeNavTab === 'all' && pathname === '/';
+                const isSelected = selectedSubjectId === sub.id && activeNavTab === 'all' && pathname === '/dashboard';
                 return (
                   <button
                     key={sub.id}
                     type="button"
                     onClick={() => {
-                      if (pathname === '/' && onSelectSubject && onNavTabChange) {
+                      if (pathname === '/dashboard' && onSelectSubject && onNavTabChange) {
                         onSelectSubject(sub.id);
                         onNavTabChange('all');
                       } else {
-                        router.push(`/?subject=${encodeURIComponent(sub.id)}`);
+                        router.push(`/dashboard?subject=${encodeURIComponent(sub.id)}`);
                       }
                       onCloseMobile?.();
                     }}
@@ -300,7 +414,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <span
                           className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full shrink-0 ${
                             isSelected
-                              ? 'bg-primary text-white font-semibold'
+                              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
                               : 'bg-canvas text-text-muted border border-border-subtle'
                           }`}
                         >
@@ -321,7 +435,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onOpenCreateSubject();
                     onCloseMobile?.();
                   }}
-                  className="w-full py-2 px-3 rounded-lg border border-dashed border-border-default hover:border-primary-400 hover:bg-primary-subtle/50 text-xs text-text-secondary hover:text-primary flex items-center justify-center gap-1.5 transition-colors cursor-pointer font-medium"
+                  className="w-full py-2 px-3 rounded-lg border border-dashed border-border-default dark:border-zinc-700/80 hover:border-primary-400 dark:hover:border-zinc-600 hover:bg-primary-subtle/50 dark:hover:bg-zinc-800/50 text-xs text-text-secondary dark:text-zinc-400 hover:text-primary dark:hover:text-zinc-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer font-medium"
                 >
                   <Plus size={14} />
                   <span>Tạo môn học mới</span>

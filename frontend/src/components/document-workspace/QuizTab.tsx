@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { QuizQuestion, QuizDifficulty } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { QuizSkeleton } from './WorkspaceSkeletons';
 
 interface QuizTabProps {
@@ -27,6 +28,7 @@ export const QuizTab: React.FC<QuizTabProps> = ({
   onJumpToPage,
 }) => {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const preferredCount = user?.preferences?.default_quiz_count || 10;
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -51,15 +53,15 @@ export const QuizTab: React.FC<QuizTabProps> = ({
           <HelpCircle size={24} />
         </div>
         <h4 className="font-bold text-sm text-text-primary mb-1">
-          Tạo bộ câu hỏi trắc nghiệm ôn tập
+          {t('quiz.generateTitle')}
         </h4>
         <p className="text-xs text-text-muted max-w-xs mb-6">
-          AI sẽ phân tích toàn bộ tài liệu để tạo đề trắc nghiệm chuẩn bám sát nội dung bài học kèm giải thích chi tiết.
+          {t('quiz.generateDesc')}
         </p>
 
         <div className="w-full max-w-xs space-y-4 text-left p-4 bg-canvas border border-border-default rounded-xl mb-4">
           <div className="form-input-group">
-            <label className="form-label">Số lượng câu hỏi</label>
+            <label className="form-label">{t('quiz.questionCountLabel')}</label>
             <div className="grid grid-cols-4 gap-2">
               {[5, 10, 15, 20].map((cnt) => (
                 <button
@@ -72,14 +74,14 @@ export const QuizTab: React.FC<QuizTabProps> = ({
                       : 'bg-surface border-border-default text-text-secondary hover:border-cta'
                   }`}
                 >
-                  {cnt} câu
+                  {cnt}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="form-input-group">
-            <label className="form-label">Độ khó đề thi</label>
+            <label className="form-label">{t('quiz.difficultyLabel')}</label>
             <div className="grid grid-cols-3 gap-2">
               {(['easy', 'medium', 'hard'] as QuizDifficulty[]).map((diff) => (
                 <button
@@ -92,7 +94,7 @@ export const QuizTab: React.FC<QuizTabProps> = ({
                       : 'bg-surface border-border-default text-text-secondary hover:border-primary'
                   }`}
                 >
-                  {diff === 'easy' ? 'Dễ' : diff === 'medium' ? 'Vừa' : 'Khó'}
+                  {t(`quiz.${diff}`)}
                 </button>
               ))}
             </div>
@@ -105,7 +107,7 @@ export const QuizTab: React.FC<QuizTabProps> = ({
           className="btn btn-cta text-xs inline-flex items-center gap-2 cursor-pointer shadow-sm hover:shadow-md"
         >
           <Sparkles size={15} />
-          <span>Bắt đầu sinh đề trắc nghiệm</span>
+          <span>{t('quiz.startGenerate')}</span>
         </button>
       </div>
     );

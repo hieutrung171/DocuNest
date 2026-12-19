@@ -13,16 +13,30 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.models.document import Document
+from app.models.document_share import DocumentShare
 from app.models.subject import Subject
 from app.models.user import User
 from app.routers.dependencies import get_current_user
-from app.schemas.document import DocumentDetailResponse, DocumentResponse
+from app.schemas.document import (
+    DocumentAccessRole,
+    DocumentDetailResponse,
+    DocumentResponse,
+    DocumentShareCreate,
+    DocumentShareItem,
+    DocumentShareUpdate,
+    SharedByMeItem,
+    SharedDocumentItem,
+    SharePermission,
+    ShareStatus,
+    ShareUserInfo,
+)
 from app.services.document_processor import (
     extract_text_from_file,
     is_likely_scanned_pdf,
@@ -61,6 +75,53 @@ def _get_owned_document(db: Session, document_id: str, user_id: str) -> Document
             detail="Không tìm thấy tài liệu",
         )
     return doc
+
+
+def _get_accessible_document(
+    db: Session, document_id: str, user_id: str
+) -> tuple[Document, DocumentAccessRole, DocumentShare | None]:
+    doc = db.scalar(select(Document).where(Document.id == document_id))
+    if doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy tài liệu",
+        )
+    if doc.user_id == user_id:
+        return doc, "owner", None
+
+    share = db.scalar(
+        select(DocumentShare).where(
+            DocumentShare.document_id == doc.id,
+            DocumentShare.shared_with_user_id == user_id,
+        )
+    )
+    if share is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy tài liệu",
+        )
+    if share.status != "accepted":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn cần chấp nhận lời mời chia sẻ trước khi truy cập tài liệu này.",
+        )
+
+    role: DocumentAccessRole = "viewer" if share.permission == "viewer" else "learner"
+    return doc, role, share
+
+
+def _normalize_share_status(raw: str | None) -> ShareStatus:
+    return "accepted" if raw == "accepted" else "pending"
+
+
+def _to_share_user_info(u: User) -> ShareUserInfo:
+    return ShareUserInfo(
+        id=u.id,
+        name=u.name,
+        username=u.username,
+        avatar_url=u.avatar_url,
+        avatar_color=u.avatar_color,
+    )
 
 
 def _resolve_disk_path(storage_path: str) -> Path:
@@ -128,6 +189,146 @@ def list_documents(
         stmt = stmt.where(Document.subject_id == subject_id)
     stmt = stmt.order_by(Document.created_at.desc())
     return list(db.scalars(stmt))
+
+
+@router.get("/shared-with-me", response_model=list[SharedDocumentItem])
+def list_shared_with_me(
+    share_status: ShareStatus | None = Query(default=None, alias="status"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[SharedDocumentItem]:
+    """Lấy danh sách tài liệu người khác đã chia sẻ cho người dùng hiện tại (gồm cả pending & accepted)."""
+    stmt = (
+        select(DocumentShare, Document, User, Subject.title)
+        .join(Document, Document.id == DocumentShare.document_id)
+        .join(User, User.id == DocumentShare.owner_id)
+        .outerjoin(Subject, Subject.id == Document.subject_id)
+        .where(DocumentShare.shared_with_user_id == current_user.id)
+    )
+    if share_status is not None:
+        stmt = stmt.where(DocumentShare.status == share_status)
+    rows = db.execute(stmt.order_by(DocumentShare.created_at.desc())).all()
+
+    items: list[SharedDocumentItem] = []
+    for share, doc, owner, subject_title in rows:
+        perm: SharePermission = "viewer" if share.permission == "viewer" else "learner"
+        items.append(
+            SharedDocumentItem(
+                share_id=share.id,
+                permission=perm,
+                status=_normalize_share_status(share.status),
+                shared_at=share.created_at,
+                owner=_to_share_user_info(owner),
+                subject_title=subject_title,
+                document=DocumentResponse.model_validate(doc),
+            )
+        )
+    return items
+
+
+@router.get("/shared-by-me", response_model=list[SharedByMeItem])
+def list_shared_by_me(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[SharedByMeItem]:
+    """Lấy danh sách tài liệu mà người dùng hiện tại đã chia sẻ cho người khác."""
+    rows = db.execute(
+        select(DocumentShare, Document, User, Subject.title)
+        .join(Document, Document.id == DocumentShare.document_id)
+        .join(User, User.id == DocumentShare.shared_with_user_id)
+        .outerjoin(Subject, Subject.id == Document.subject_id)
+        .where(DocumentShare.owner_id == current_user.id)
+        .order_by(DocumentShare.created_at.desc())
+    ).all()
+
+    items: list[SharedByMeItem] = []
+    for share, doc, recipient, subject_title in rows:
+        perm: SharePermission = "viewer" if share.permission == "viewer" else "learner"
+        items.append(
+            SharedByMeItem(
+                share_id=share.id,
+                permission=perm,
+                status=_normalize_share_status(share.status),
+                shared_at=share.created_at,
+                recipient=_to_share_user_info(recipient),
+                subject_title=subject_title,
+                document=DocumentResponse.model_validate(doc),
+            )
+        )
+    return items
+
+
+@router.post("/shares/{share_id}/accept", response_model=SharedDocumentItem)
+def accept_document_share(
+    share_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SharedDocumentItem:
+    """Người nhận chấp nhận lời mời chia sẻ tài liệu."""
+    share = db.scalar(select(DocumentShare).where(DocumentShare.id == share_id))
+    if share is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy lời mời chia sẻ.",
+        )
+    if share.shared_with_user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền chấp nhận lời mời này.",
+        )
+
+    share.status = "accepted"
+    db.add(share)
+    db.commit()
+    db.refresh(share)
+
+    row = db.execute(
+        select(Document, User, Subject.title)
+        .join(User, User.id == Document.user_id)
+        .outerjoin(Subject, Subject.id == Document.subject_id)
+        .where(Document.id == share.document_id)
+    ).first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tài liệu không còn tồn tại.",
+        )
+    doc, owner, subject_title = row
+    perm: SharePermission = "viewer" if share.permission == "viewer" else "learner"
+    return SharedDocumentItem(
+        share_id=share.id,
+        permission=perm,
+        status="accepted",
+        shared_at=share.created_at,
+        owner=_to_share_user_info(owner),
+        subject_title=subject_title,
+        document=DocumentResponse.model_validate(doc),
+    )
+
+
+@router.post(
+    "/shares/{share_id}/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def decline_document_share(
+    share_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Người nhận từ chối lời mời chia sẻ tài liệu (xóa bản ghi khỏi DB)."""
+    share = db.scalar(select(DocumentShare).where(DocumentShare.id == share_id))
+    if share is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy lời mời chia sẻ.",
+        )
+    if share.shared_with_user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền từ chối lời mời này.",
+        )
+    db.delete(share)
+    db.commit()
 
 
 @router.post(
@@ -287,13 +488,212 @@ def run_document_ocr(
     return doc
 
 
+@router.post(
+    "/{document_id}/share",
+    response_model=DocumentShareItem,
+    status_code=status.HTTP_201_CREATED,
+)
+def share_document(
+    document_id: str,
+    data: DocumentShareCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DocumentShareItem:
+    """Chủ sở hữu chia sẻ tài liệu cho người dùng khác qua username."""
+    doc = _get_owned_document(db, document_id, current_user.id)
+
+    clean_username = data.username.strip().lstrip("@").strip().lower()
+    if not clean_username:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng nhập username hợp lệ.",
+        )
+
+    target_user = db.scalar(
+        select(User).where(
+            func.lower(User.username) == clean_username,
+            User.is_active.is_(True),
+            User.role == "user",
+        )
+    )
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Không tìm thấy người dùng @{clean_username}.",
+        )
+
+    if target_user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bạn không thể tự chia sẻ tài liệu cho chính mình.",
+        )
+
+    existing = db.scalar(
+        select(DocumentShare).where(
+            DocumentShare.document_id == doc.id,
+            DocumentShare.shared_with_user_id == target_user.id,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Tài liệu này đã được chia sẻ với @{target_user.username}.",
+        )
+
+    share = DocumentShare(
+        document_id=doc.id,
+        owner_id=current_user.id,
+        shared_with_user_id=target_user.id,
+        permission=data.permission,
+        status="pending",
+    )
+    db.add(share)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Tài liệu này đã được chia sẻ với @{target_user.username}.",
+        ) from exc
+    db.refresh(share)
+
+    perm: SharePermission = "viewer" if share.permission == "viewer" else "learner"
+    return DocumentShareItem(
+        id=share.id,
+        document_id=share.document_id,
+        permission=perm,
+        status=_normalize_share_status(share.status),
+        created_at=share.created_at,
+        user=_to_share_user_info(target_user),
+    )
+
+
+@router.get("/{document_id}/shares", response_model=list[DocumentShareItem])
+def list_document_shares(
+    document_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[DocumentShareItem]:
+    """Lấy danh sách những người đang được chia sẻ tài liệu (chỉ chủ sở hữu)."""
+    doc = _get_owned_document(db, document_id, current_user.id)
+    rows = db.execute(
+        select(DocumentShare, User)
+        .join(User, User.id == DocumentShare.shared_with_user_id)
+        .where(DocumentShare.document_id == doc.id)
+        .order_by(DocumentShare.created_at.desc())
+    ).all()
+
+    return [
+        DocumentShareItem(
+            id=share.id,
+            document_id=share.document_id,
+            permission="viewer" if share.permission == "viewer" else "learner",
+            status=_normalize_share_status(share.status),
+            created_at=share.created_at,
+            user=_to_share_user_info(recipient),
+        )
+        for share, recipient in rows
+    ]
+
+
+@router.patch(
+    "/{document_id}/shares/{share_id}",
+    response_model=DocumentShareItem,
+)
+def update_document_share_permission(
+    document_id: str,
+    share_id: str,
+    data: DocumentShareUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DocumentShareItem:
+    """Chủ sở hữu thay đổi quyền truy cập giữa viewer và learner."""
+    doc = _get_owned_document(db, document_id, current_user.id)
+    share = db.scalar(
+        select(DocumentShare).where(
+            DocumentShare.id == share_id,
+            DocumentShare.document_id == doc.id,
+        )
+    )
+    if share is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy bản ghi chia sẻ.",
+        )
+
+    share.permission = data.permission
+    db.add(share)
+    db.commit()
+    db.refresh(share)
+
+    recipient = db.scalar(select(User).where(User.id == share.shared_with_user_id))
+    if recipient is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Người dùng nhận chia sẻ không còn tồn tại.",
+        )
+
+    perm: SharePermission = "viewer" if share.permission == "viewer" else "learner"
+    return DocumentShareItem(
+        id=share.id,
+        document_id=share.document_id,
+        permission=perm,
+        status=_normalize_share_status(share.status),
+        created_at=share.created_at,
+        user=_to_share_user_info(recipient),
+    )
+
+
+@router.delete(
+    "/{document_id}/shares/{share_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_document_share(
+    document_id: str,
+    share_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Thu hồi quyền truy cập (chủ sở hữu thu hồi hoặc người nhận tự rời khỏi chia sẻ)."""
+    share = db.scalar(
+        select(DocumentShare).where(
+            DocumentShare.id == share_id,
+            DocumentShare.document_id == document_id,
+        )
+    )
+    if share is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy bản ghi chia sẻ.",
+        )
+
+    if (
+        share.owner_id != current_user.id
+        and share.shared_with_user_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền thu hồi chia sẻ này.",
+        )
+
+    db.delete(share)
+    db.commit()
+
+
 @router.get("/{document_id}", response_model=DocumentDetailResponse)
 def get_document(
     document_id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> Document:
-    return _get_owned_document(db, document_id, current_user.id)
+) -> DocumentDetailResponse:
+    doc, access_role, share = _get_accessible_document(db, document_id, current_user.id)
+    owner_user = db.scalar(select(User).where(User.id == doc.user_id))
+    base = DocumentDetailResponse.model_validate(doc)
+    base.access_role = access_role
+    base.share_id = share.id if share else None
+    base.owner = _to_share_user_info(owner_user) if owner_user else None
+    return base
 
 
 @router.get("/{document_id}/download")
@@ -302,7 +702,12 @@ def download_document(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    doc = _get_owned_document(db, document_id, current_user.id)
+    doc, access_role, _ = _get_accessible_document(db, document_id, current_user.id)
+    if access_role == "viewer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài liệu ở chế độ Chỉ xem không cho phép tải xuống",
+        )
     disk_path = _resolve_disk_path(doc.storage_path)
     if not disk_path.is_file():
         raise HTTPException(

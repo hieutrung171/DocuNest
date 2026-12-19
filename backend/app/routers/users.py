@@ -4,8 +4,9 @@ import shutil
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -22,6 +23,7 @@ from app.schemas.user import (
     ChangePasswordRequest,
     DeleteAccountRequest,
     MessageResponse,
+    UserSearchItem,
     UserStatsResponse,
     UserUpdate,
 )
@@ -47,6 +49,45 @@ def _remove_local_avatar(avatar_url: str | None) -> None:
             file_path.unlink()
     except OSError:
         pass
+
+
+@router.get("/search", response_model=list[UserSearchItem])
+def search_users(
+    q: str = Query(default="", max_length=80),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[UserSearchItem]:
+    """Tìm kiếm người dùng đang hoạt động theo username hoặc họ tên để gợi ý chia sẻ."""
+    keyword = q.strip().lstrip("@").strip()
+    if not keyword:
+        return []
+
+    pattern = f"%{keyword}%"
+    stmt = (
+        select(User)
+        .where(
+            User.is_active.is_(True),
+            User.role == "user",
+            User.id != current_user.id,
+            or_(
+                User.username.ilike(pattern),
+                User.name.ilike(pattern),
+            ),
+        )
+        .order_by(User.username.asc())
+        .limit(8)
+    )
+    users = list(db.scalars(stmt))
+    return [
+        UserSearchItem(
+            id=u.id,
+            name=u.name,
+            username=u.username,
+            avatar_url=u.avatar_url,
+            avatar_color=u.avatar_color,
+        )
+        for u in users
+    ]
 
 
 @router.get("/me/stats", response_model=UserStatsResponse)
@@ -100,6 +141,24 @@ def update_me(
 
     if "name" in update_fields and update_fields["name"] is not None:
         current_user.name = update_fields["name"]
+    elif "full_name" in update_fields and update_fields["full_name"] is not None:
+        current_user.name = update_fields["full_name"]
+
+    if "username" in update_fields and update_fields["username"] is not None:
+        new_username = update_fields["username"]
+        if new_username != current_user.username:
+            existing_id = db.scalar(
+                select(User.id).where(
+                    func.lower(User.username) == new_username,
+                    User.id != current_user.id,
+                )
+            )
+            if existing_id is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Username @{new_username} đã có người sử dụng. Vui lòng chọn tên khác.",
+                )
+            current_user.username = new_username
 
     if "avatar_url" in update_fields:
         new_url = update_fields["avatar_url"]
@@ -119,7 +178,14 @@ def update_me(
         current_user.preferences = merged_prefs
 
     db.add(current_user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Username này đã có người sử dụng. Vui lòng chọn tên khác.",
+        ) from exc
     db.refresh(current_user)
     return current_user
 

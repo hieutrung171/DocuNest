@@ -18,6 +18,7 @@ import type { Summary } from '@/types';
 import { aiApi } from '@/lib/api';
 import { SummarySkeleton } from './WorkspaceSkeletons';
 import { RichText } from '@/components/common/RichText';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface SummaryTabProps {
   summary: Summary | null;
@@ -25,6 +26,7 @@ interface SummaryTabProps {
   onRegenerate: () => void;
   onJumpToPage: (page: number) => void;
   hideToolbarAndTitle?: boolean;
+  readOnly?: boolean;
 }
 
 export const SummaryTab: React.FC<SummaryTabProps> = ({
@@ -33,7 +35,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
   onRegenerate,
   onJumpToPage,
   hideToolbarAndTitle = false,
+  readOnly = false,
 }) => {
+  const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
   const [expandedTerm, setExpandedTerm] = useState<string | null>(null);
   const [deepDives, setDeepDives] = useState<Record<string, string>>({});
@@ -50,18 +54,20 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
         <div className="w-12 h-12 rounded-2xl bg-primary-subtle text-primary flex items-center justify-center mb-3">
           <Sparkles size={24} />
         </div>
-        <h4 className="font-semibold text-sm text-text-primary mb-1">Chưa có bản tóm tắt</h4>
+        <h4 className="font-semibold text-sm text-text-primary mb-1">{t('documents.noSummaryTitle')}</h4>
         <p className="text-xs text-text-muted max-w-xs mb-4">
-          Nhấn nút bên dưới để AI trích xuất các ý chính, thuật toán và khái niệm cốt lõi từ tài liệu.
+          {readOnly ? t('share.viewerReadOnlySummary') : t('documents.noSummaryDesc')}
         </p>
-        <button
-          type="button"
-          onClick={onRegenerate}
-          className="btn btn-cta text-xs inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <Sparkles size={14} />
-          <span>Tạo tóm tắt thông minh</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={onRegenerate}
+            className="btn btn-cta text-xs inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Sparkles size={14} />
+            <span>{t('documents.generateSummary')}</span>
+          </button>
+        )}
       </div>
     );
   }
@@ -121,7 +127,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
     }
     setExpandedTerm(term);
     // Nếu bản tóm tắt cũ chưa có `details` sẵn và chưa tải deep-dive -> tự gọi AI phân tích ngay!
-    if (!hasBuiltInDetails && !deepDives[term] && loadingTerm !== term) {
+    if (!readOnly && !hasBuiltInDetails && !deepDives[term] && loadingTerm !== term) {
       void fetchDeepDive(term);
     }
   };
@@ -142,18 +148,20 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
               title="Sao chép toàn bộ tóm tắt"
             >
               {copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-              <span>{copied ? 'Đã sao chép' : 'Sao chép'}</span>
+              <span>{copied ? t('common.copied') : t('common.copy')}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onRegenerate}
-              className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              title="Tạo lại bản tóm tắt mới chi tiết hơn"
-            >
-              <RotateCw size={13} />
-              <span className="hidden sm:inline">Tạo lại</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                title={t('documents.regenerate')}
+              >
+                <RotateCw size={13} />
+                <span className="hidden sm:inline">{t('documents.regenerate')}</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -171,7 +179,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
         <section className="space-y-2.5">
           <h4 className="text-xs font-bold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
             <FileCheck size={14} className="text-primary" />
-            <span>Các ý chính trọng tâm ({summary.bulletPoints.length})</span>
+            <span>{t('documents.keyPoints')} ({summary.bulletPoints.length})</span>
           </h4>
           <ol className="space-y-2">
             {summary.bulletPoints.map((point, idx) => (
@@ -193,9 +201,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
               <Layers size={14} className="text-cta" />
-              <span>Thuật toán & Khái niệm cốt lõi ({summary.keyConcepts.length})</span>
+              <span>{t('documents.keyConcepts')} ({summary.keyConcepts.length})</span>
             </h4>
-            <span className="text-[11px] text-text-muted">Nhấn vào từng mục để xem chi tiết</span>
+            <span className="text-[11px] text-text-muted">{t('documents.clickForDetails')}</span>
           </div>
 
           <div className="space-y-2.5">
@@ -233,9 +241,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                               onJumpToPage(item.pageReference!);
                             }}
                             className="text-[10px] font-mono text-primary bg-primary-subtle border border-primary-200 px-1.5 py-0.5 rounded hover:bg-primary hover:text-white transition-colors"
-                            title={`Nhảy tới trang ${item.pageReference}`}
+                            title={t('quiz.pageNumber', { page: item.pageReference })}
                           >
-                            Trang {item.pageReference}
+                            {t('quiz.pageNumber', { page: item.pageReference })}
                           </span>
                         )}
                       </div>
@@ -263,7 +271,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                       {isFetching && (
                         <div className="flex items-center gap-2 py-2 text-xs text-primary font-medium">
                           <Loader2 size={14} className="animate-spin" />
-                          <span>AI đang đối chiếu tài liệu và phân tích chi tiết &ldquo;{item.term}&rdquo;...</span>
+                          <span>{t('documents.loadingDeepDive')}</span>
                         </div>
                       )}
 
@@ -280,7 +288,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                         <div className="p-3.5 rounded-lg bg-surface border border-border-default text-xs sm:text-[13px] text-text-secondary leading-relaxed space-y-2">
                           <div className="text-[10px] font-semibold uppercase tracking-wider text-primary flex items-center gap-1">
                             <Sparkles size={11} />
-                            <span>Phân tích chuyên sâu từ tài liệu</span>
+                            <span>{t('documents.deepDiveLabel')}</span>
                           </div>
                           <RichText content={deepDiveText} />
                         </div>
@@ -294,7 +302,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                           className="btn btn-secondary py-1.5 px-3 text-xs inline-flex items-center gap-1.5 text-primary border-primary-200 hover:bg-primary-subtle cursor-pointer"
                         >
                           <Sparkles size={13} />
-                          <span>Phân tích chuyên sâu hơn từ tài liệu</span>
+                          <span>{t('documents.deepDiveLabel')}</span>
                         </button>
                       )}
                     </div>

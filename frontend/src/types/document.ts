@@ -86,3 +86,44 @@ export interface DocumentUploadResponse {
   uploadUrl?: string;
   status: DocumentAIStatus;
 }
+
+export type SharePermission = 'viewer' | 'learner';
+export type ShareStatus = 'pending' | 'accepted';
+export type DocumentAccessRole = 'owner' | 'learner' | 'viewer';
+
+export interface ShareUserInfo {
+  id: string;
+  name: string;
+  username: string;
+  avatar_url?: string | null;
+  avatar_color?: string;
+}
+
+export interface DocumentShareItem {
+  id: string;
+  document_id: string;
+  permission: SharePermission;
+  status: ShareStatus;
+  created_at: string;
+  user: ShareUserInfo;
+}
+
+export interface SharedDocumentItem {
+  share_id: string;
+  permission: SharePermission;
+  status: ShareStatus;
+  shared_at: string;
+  owner: ShareUserInfo;
+  subject_title?: string | null;
+  document: Document;
+}
+
+export interface SharedByMeItem {
+  share_id: string;
+  permission: SharePermission;
+  status: ShareStatus;
+  shared_at: string;
+  recipient: ShareUserInfo;
+  subject_title?: string | null;
+  document: Document;
+}

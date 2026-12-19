@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { authApi } from '@/lib/api';
 import { DocuNestLogo } from '@/components/common/DocuNestLogo';
 
 export default function GoogleCallbackPage() {
@@ -30,8 +31,9 @@ export default function GoogleCallbackPage() {
       try {
         localStorage.setItem('access_token', token);
         await refreshUser();
+        const me = await authApi.getMe();
         if (active) {
-          router.replace('/');
+          router.replace(me.role === 'admin' ? '/admin' : '/dashboard');
         }
       } catch {
         localStorage.removeItem('access_token');

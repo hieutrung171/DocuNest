@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { ChatMessage } from '@/types';
 import { RichText } from '@/components/common/RichText';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface ChatRagTabProps {
   messages: ChatMessage[];
@@ -23,12 +24,14 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
   isLoading,
   onSendMessage,
   onJumpToPage,
-  suggestedQuestions = [
-    'Tóm tắt những nội dung trọng tâm nhất của tài liệu này?',
-    'Giải thích các khái niệm quan trọng được nhắc đến trong bài?',
-    'Liệt kê 3 câu hỏi ôn tập dễ ra thi từ tài liệu này?',
-  ],
+  suggestedQuestions,
 }) => {
+  const { t } = useLanguage();
+  const effectiveSuggestions = suggestedQuestions || [
+    t('chat.suggestion1'),
+    t('chat.suggestion2'),
+    t('chat.suggestion3'),
+  ];
   const [inputValue, setInputValue] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -57,19 +60,19 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
               <Bot size={24} />
             </div>
             <h4 className="font-semibold text-sm text-text-primary mb-1">
-              Hỏi đáp RAG thông minh với tài liệu
+              {t('chat.pageTitle')}
             </h4>
             <p className="text-xs text-text-muted max-w-xs mb-6">
-              Mọi câu trả lời của AI đều được trích xuất trực tiếp từ các đoạn văn bản trong tài liệu này kèm số trang dẫn chứng.
+              {t('chat.startDesc')}
             </p>
 
             {/* Quick Questions */}
             <div className="w-full space-y-2 text-left">
               <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted px-1 flex items-center gap-1.5">
                 <Sparkles size={12} className="text-cta" />
-                <span>Gợi ý câu hỏi nhanh:</span>
+                <span>{t('chat.suggestionLabel')}</span>
               </div>
-              {suggestedQuestions.map((q, idx) => (
+              {effectiveSuggestions.map((q, idx) => (
                 <button
                   key={idx}
                   type="button"
@@ -128,7 +131,7 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
                     <div className="pt-2.5 border-t border-border-subtle mt-2 space-y-1.5">
                       <div className="text-[11px] font-semibold text-text-muted flex items-center gap-1.5">
                         <Bookmark size={12} className="text-primary" />
-                        <span>Nguồn trong tài liệu</span>
+                        <span>{t('chat.references')}</span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {uniqueCitations.map((cite) => (
@@ -137,9 +140,9 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
                             type="button"
                             onClick={() => cite.pageNumber && onJumpToPage(cite.pageNumber)}
                             className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-md bg-surface text-primary border border-primary-200 hover:bg-primary hover:text-white transition-colors cursor-pointer"
-                            title={`Nhấn để mở Trang ${cite.pageNumber}: "${cite.snippet}"`}
+                            title={`${t('quiz.pageNumber', { page: cite.pageNumber || 1 })}: "${cite.snippet}"`}
                           >
-                            <span>Trang {cite.pageNumber}</span>
+                            <span>{t('quiz.pageNumber', { page: cite.pageNumber || 1 })}</span>
                             <ExternalLink size={10} />
                           </button>
                         ))}

@@ -11,3 +11,5 @@ export * from './quiz';
 export * from './flashcard';
 export * from './chat';
 export * from './progress';
+export * from './study';
+export * from './note';

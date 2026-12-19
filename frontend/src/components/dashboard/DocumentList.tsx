@@ -9,11 +9,13 @@ import {
   HelpCircle,
   FolderOpen,
   BookOpen,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import type { Document, Subject, DocumentFileType } from '@/types';
 import { DocumentCard } from './DocumentCard';
 import { EmptyState } from '../common/EmptyState';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface DocumentListProps {
   documents: Document[];
@@ -26,6 +28,7 @@ interface DocumentListProps {
   onOpenWorkspace?: (doc: Document) => void;
   onStartQuiz?: (doc: Document) => void;
   onOpenSummary?: (doc: Document) => void;
+  onShareDocument?: (doc: Document) => void;
   onDeleteDocument?: (doc: Document) => void;
   hasSubjects: boolean;
 }
@@ -58,9 +61,11 @@ export const DocumentList: React.FC<DocumentListProps> = ({
   onOpenWorkspace,
   onStartQuiz,
   onOpenSummary,
+  onShareDocument,
   onDeleteDocument,
   hasSubjects,
 }) => {
+  const { t } = useLanguage();
   const getSubjectName = (subjectId: string) => {
     const sub = subjects.find((s) => s.id === subjectId);
     return sub ? sub.title : undefined;
@@ -71,9 +76,9 @@ export const DocumentList: React.FC<DocumentListProps> = ({
     return (
       <EmptyState
         icon={FolderOpen}
-        title="Chưa có môn học nào được tạo"
-        description="Hãy tạo môn học đầu tiên (ví dụ: 'Cấu trúc dữ liệu', 'Toán rời rạc') để bắt đầu tải lên tài liệu bài giảng và ôn tập."
-        actionLabel="Tạo môn học mới"
+        title={t('subjects.createTitle')}
+        description={t('documents.noSubjectWarning')}
+        actionLabel={t('subjects.createButton')}
         onAction={onOpenCreateSubject}
       />
     );
@@ -84,19 +89,19 @@ export const DocumentList: React.FC<DocumentListProps> = ({
     return (
       <EmptyState
         icon={FileSearch}
-        title="Không tìm thấy tài liệu phù hợp"
-        description="Chưa có tài liệu nào trong danh mục này hoặc không khớp với từ khóa tìm kiếm. Bạn có thể tải lên tệp bài giảng PDF, DOCX, PPTX mới."
-        actionLabel="Tải lên tài liệu ngay"
+        title={t('dashboard.emptyDocsTitle')}
+        description={t('dashboard.emptyDocsDesc')}
+        actionLabel={t('dashboard.emptyDocsAction')}
         onAction={onOpenUpload}
         actionIcon={UploadCloud}
       />
     );
   }
 
-  // 3. Grid Mode
+  // 3. Grid Mode (max 4-5 cols on desktop so cards breathe comfortably)
   if (viewMode === 'grid') {
     return (
-      <div className="dms-file-grid">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4">
         {documents.map((doc) => (
           <DocumentCard
             key={doc.id}
@@ -107,6 +112,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
             onOpenWorkspace={onOpenWorkspace}
             onStartQuiz={onStartQuiz}
             onOpenSummary={onOpenSummary}
+            onShareDocument={onShareDocument}
             onDeleteDocument={onDeleteDocument}
           />
         ))}
@@ -137,7 +143,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
               <tr
                 key={doc.id}
                 onClick={() => onSelectDocument?.(doc)}
-                className={`group cursor-pointer ${isSelected ? 'bg-primary-subtle/50' : ''}`}
+                className={`group cursor-pointer ${isSelected ? 'bg-zinc-100/70 dark:bg-zinc-800/70' : ''}`}
               >
                 {/* Format Badge */}
                 <td className="text-center">
@@ -176,7 +182,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenWorkspace(doc)}
-                        className="btn-icon p-1.5 text-text-secondary hover:text-primary hover:bg-primary-subtle"
+                        className="btn-icon p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800"
                         title="Mở không gian học tập"
                       >
                         <BookOpen size={14} />
@@ -187,20 +193,30 @@ export const DocumentList: React.FC<DocumentListProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenSummary?.(doc)}
-                          className="btn-icon p-1.5 text-primary hover:bg-primary-subtle"
-                          title="Xem tóm tắt AI"
+                          className="btn-icon p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                          title={t('nav.summaries')}
                         >
                           <Sparkles size={14} />
                         </button>
                         <button
                           type="button"
                           onClick={() => onStartQuiz?.(doc)}
-                          className="btn-icon p-1.5 text-cta hover:bg-cta-subtle"
-                          title="Làm trắc nghiệm"
+                          className="btn-icon p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                          title={t('documents.tabQuiz')}
                         >
                           <HelpCircle size={14} />
                         </button>
                       </>
+                    )}
+                    {onShareDocument && (
+                      <button
+                        type="button"
+                        onClick={() => onShareDocument(doc)}
+                        className="btn-icon p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        title={t('share.buttonLabel')}
+                      >
+                        <Share2 size={14} />
+                      </button>
                     )}
                     {onDeleteDocument && (
                       <button

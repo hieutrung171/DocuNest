@@ -18,10 +18,17 @@ import {
   Check,
   Columns2,
   Maximize2,
+  Lock,
+  Eye,
+  BookOpen,
+  StickyNote,
+  AlignLeft,
 } from 'lucide-react';
 import type {
   Document,
   DocumentFileType,
+  DocumentAccessRole,
+  ShareUserInfo,
   Summary,
   ChatMessage,
   QuizQuestion,
@@ -29,6 +36,8 @@ import type {
   QuizDifficulty,
 } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { LanguageToggle } from '@/components/common/LanguageToggle';
 import { useToast } from '@/context/ToastContext';
 import { aiApi, documentsApi } from '@/lib/api';
 import { DocumentViewer } from '@/components/document-workspace/DocumentViewer';
@@ -36,9 +45,11 @@ import { SummaryTab } from '@/components/document-workspace/SummaryTab';
 import { ChatRagTab } from '@/components/document-workspace/ChatRagTab';
 import { QuizTab } from '@/components/document-workspace/QuizTab';
 import { FlashcardTab } from '@/components/document-workspace/FlashcardTab';
+import { QuickNotesTab } from '@/components/study/QuickNotesTab';
 import { DocumentViewerSkeleton } from '@/components/document-workspace/WorkspaceSkeletons';
+import { ShareDocumentModal } from '@/components/modals/ShareDocumentModal';
 
-type ActiveTab = 'summary' | 'chat' | 'quiz' | 'flashcards';
+type ActiveTab = 'summary' | 'chat' | 'quiz' | 'flashcards' | 'notes';
 type MobileViewMode = 'viewer' | 'ai';
 type DesktopLayoutMode = 'split' | 'viewer' | 'ai';
 
@@ -60,10 +71,13 @@ export default function DocumentWorkspacePage({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isLoading: isAuthLoading } = useAuth();
+  const { t } = useLanguage();
   const { showToast } = useToast();
 
   const initialTabParam = searchParams.get('tab') as ActiveTab | null;
-  const validTabs: ActiveTab[] = ['summary', 'chat', 'quiz', 'flashcards'];
+  const validTabs: ActiveTab[] = ['summary', 'chat', 'quiz', 'flashcards', 'notes'];
+  const isCleanFileViewer = !initialTabParam || !validTabs.includes(initialTabParam);
+  const [cleanViewMode, setCleanViewMode] = useState<'file' | 'text'>('file');
   const [activeTab, setActiveTab] = useState<ActiveTab>(
     initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : 'summary'
   );
@@ -93,6 +107,9 @@ export default function DocumentWorkspacePage({
 
   // Real Backend States (ZERO mock data)
   const [document, setDocument] = useState<Document | null>(null);
+  const [accessRole, setAccessRole] = useState<DocumentAccessRole>('owner');
+  const [ownerInfo, setOwnerInfo] = useState<ShareUserInfo | null>(null);
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [extractedText, setExtractedText] = useState<string | null>(null);
   const [isDocLoading, setIsDocLoading] = useState(true);
   const [docError, setDocError] = useState<string | null>(null);
@@ -133,7 +150,15 @@ export default function DocumentWorkspacePage({
         const docDetail = await documentsApi.getById(documentId);
         if (!isMounted) return;
         setDocument(docDetail);
+        setCleanViewMode(
+          docDetail.fileType === 'pdf' && Boolean(docDetail.fileUrl) ? 'file' : 'text'
+        );
+        setAccessRole(docDetail.accessRole ?? 'owner');
+        setOwnerInfo(docDetail.owner ?? null);
         setExtractedText(docDetail.extractedText ?? null);
+        if (docDetail.accessRole === 'viewer') {
+          setActiveTab('summary');
+        }
 
         const [sumRes, quizRes, cardRes, chatRes] = await Promise.all([
           aiApi.getDocumentSummary(documentId).catch(() => null),
@@ -436,12 +461,116 @@ export default function DocumentWorkspacePage({
           </p>
         </div>
         <Link
-          href="/"
+          href="/dashboard"
           className="h-9 px-4 rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
         >
           <ArrowLeft size={14} />
           <span>Quay về Trang chủ</span>
         </Link>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // CLEAN FULL VIEWER MODE (When opening file directly via "Mở file")
+  // =========================================================================
+  if (isCleanFileViewer) {
+    const isPdfDoc = Boolean(document && document.fileType === 'pdf' && document.fileUrl);
+    return (
+      <div className="h-screen w-screen overflow-hidden flex flex-col bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
+        {/* Ultra-slim Single Topbar (h-11) */}
+        <header className="h-11 px-3 sm:px-4 bg-white dark:bg-zinc-950 border-b border-zinc-200 dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0 z-20">
+          {/* Left: Back button + Full File Name */}
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.history.length > 1) {
+                  router.back();
+                } else {
+                  router.push(accessRole === 'owner' ? '/dashboard' : '/shared');
+                }
+              }}
+              className="h-7 px-2 rounded-md text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft size={14} />
+              <span>{t('common.back')}</span>
+            </button>
+
+            <span className="h-4 w-px bg-zinc-200 dark:bg-zinc-800 shrink-0" />
+
+            <h1
+              className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate"
+              title={document ? document.title || document.originalName : ''}
+            >
+              {document ? document.title || document.originalName : t('common.loading')}
+            </h1>
+          </div>
+
+          {/* Right: PDF / Text Toggle + Download (when permitted) */}
+          <div className="flex items-center gap-2 shrink-0">
+            {isPdfDoc && (
+              <div className="inline-flex items-center p-0.5 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => setCleanViewMode('file')}
+                  className={`h-6 px-2.5 rounded text-xs inline-flex items-center gap-1 transition-all cursor-pointer ${
+                    cleanViewMode === 'file'
+                      ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium shadow-xs'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <Eye size={12} />
+                  <span>{t('documents.pdfOriginal')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCleanViewMode('text')}
+                  className={`h-6 px-2.5 rounded text-xs inline-flex items-center gap-1 transition-all cursor-pointer ${
+                    cleanViewMode === 'text'
+                      ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium shadow-xs'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <AlignLeft size={12} />
+                  <span>{t('documents.textView')}</span>
+                </button>
+              </div>
+            )}
+
+            {document?.fileUrl && accessRole !== 'viewer' && (
+              <a
+                href={document.fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                download={document.originalName}
+                className="h-7 px-2.5 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-colors shrink-0"
+              >
+                <Download size={13} />
+                <span className="hidden sm:inline">{t('common.download')}</span>
+              </a>
+            )}
+          </div>
+        </header>
+
+        {/* Full-Viewport Document Reader */}
+        <main className="flex-1 w-full min-h-0 overflow-hidden">
+          {isDocLoading || !document ? (
+            <DocumentViewerSkeleton />
+          ) : (
+            <DocumentViewer
+              document={document}
+              extractedText={extractedText}
+              targetPage={targetPage}
+              isReadOnlyViewer={accessRole === 'viewer'}
+              hideToolbar
+              controlledViewMode={cleanViewMode}
+              disableSelectionMenu
+              onAskAIFromSelection={() => {}}
+              onCreateFlashcardFromSelection={() => {}}
+            />
+          )}
+        </main>
       </div>
     );
   }
@@ -452,9 +581,9 @@ export default function DocumentWorkspacePage({
       <header className="h-14 px-4 bg-surface border-b border-border-default flex items-center justify-between shrink-0 z-20">
         <div className="flex items-center gap-3 min-w-0">
           <Link
-            href="/"
+            href={accessRole === 'owner' ? '/dashboard' : '/shared'}
             className="btn-icon p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-canvas transition-colors shrink-0"
-            title="Quay lại thư viện"
+            title={accessRole === 'owner' ? 'Quay lại thư viện' : t('nav.shared')}
           >
             <ArrowLeft size={18} />
           </Link>
@@ -468,9 +597,28 @@ export default function DocumentWorkspacePage({
               </span>
             )}
             <div className="min-w-0">
-              <h1 className="font-semibold text-sm text-text-primary truncate">
-                {document ? document.title : 'Đang tải tài liệu...'}
-              </h1>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="font-semibold text-sm text-text-primary truncate">
+                  {document ? document.title : 'Đang tải tài liệu...'}
+                </h1>
+                {accessRole !== 'owner' && ownerInfo && (
+                  <span
+                    className={`hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border shrink-0 ${
+                      accessRole === 'learner'
+                        ? 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25'
+                        : 'bg-zinc-500/10 text-text-secondary border-border-subtle'
+                    }`}
+                  >
+                    {accessRole === 'learner' ? <BookOpen size={10} /> : <Eye size={10} />}
+                    <span>
+                      {t('share.sharedByBanner', { username: ownerInfo.username })} ·{' '}
+                      {accessRole === 'learner'
+                        ? t('share.permLearner')
+                        : t('share.permViewer')}
+                    </span>
+                  </span>
+                )}
+              </div>
               {document && (
                 <div className="text-[11px] text-text-muted">
                   {(document.fileSize / (1024 * 1024)).toFixed(2)} MB
@@ -509,6 +657,8 @@ export default function DocumentWorkspacePage({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <LanguageToggle />
+
           {/* Desktop Layout Mode Switcher (Split | Focus Viewer | Focus AI) */}
           <div className="hidden md:flex items-center border border-border-default rounded-lg bg-canvas p-0.5">
             <button
@@ -519,10 +669,10 @@ export default function DocumentWorkspacePage({
                   ? 'bg-surface text-primary shadow-xs font-semibold'
                   : 'text-text-muted hover:text-text-primary'
               }`}
-              title="Chỉ đọc tài liệu toàn màn hình"
+              title={t('documents.readOnlyMode')}
             >
               <FileText size={13} />
-              <span className="hidden lg:inline">Chỉ đọc</span>
+              <span className="hidden lg:inline">{t('documents.readOnlyMode')}</span>
             </button>
             <button
               type="button"
@@ -532,10 +682,10 @@ export default function DocumentWorkspacePage({
                   ? 'bg-surface text-primary shadow-xs font-semibold'
                   : 'text-text-muted hover:text-text-primary'
               }`}
-              title="Chia đôi màn hình Tài liệu & AI"
+              title={t('documents.splitMode')}
             >
               <Columns2 size={13} />
-              <span className="hidden lg:inline">Chia đôi</span>
+              <span className="hidden lg:inline">{t('documents.splitMode')}</span>
             </button>
             <button
               type="button"
@@ -545,33 +695,25 @@ export default function DocumentWorkspacePage({
                   ? 'bg-surface text-cta shadow-xs font-semibold'
                   : 'text-text-muted hover:text-text-primary'
               }`}
-              title="Tập trung học AI toàn màn hình (Esc để thoát)"
+              title={t('documents.aiFocusMode')}
             >
               <Maximize2 size={13} />
-              <span className="hidden lg:inline">Tập trung AI</span>
+              <span className="hidden lg:inline">{t('documents.aiFocusMode')}</span>
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleShareLink()}
-            className="btn btn-secondary py-1.5 px-3 text-xs hidden sm:inline-flex items-center gap-1.5 cursor-pointer"
-            title="Sao chép liên kết tài liệu"
-          >
-            {copiedShareLink ? (
-              <>
-                <Check size={14} className="text-emerald-600" />
-                <span>Đã sao chép</span>
-              </>
-            ) : (
-              <>
-                <Share2 size={14} />
-                <span>Chia sẻ</span>
-              </>
-            )}
-          </button>
+          {accessRole === 'owner' && document && (
+            <button
+              type="button"
+              onClick={() => setIsShareModalOpen(true)}
+              className="btn btn-secondary py-1.5 px-3 text-xs hidden sm:inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Share2 size={14} />
+              <span>{t('share.buttonLabel')}</span>
+            </button>
+          )}
 
-          {document?.fileUrl && (
+          {document?.fileUrl && accessRole !== 'viewer' && (
             <a
               href={document.fileUrl}
               target="_blank"
@@ -580,7 +722,7 @@ export default function DocumentWorkspacePage({
               className="btn btn-secondary py-1.5 px-3 text-xs inline-flex items-center gap-1.5"
             >
               <Download size={14} />
-              <span className="hidden sm:inline">Tải tài liệu</span>
+              <span className="hidden sm:inline">{t('documents.downloadOriginal')}</span>
             </a>
           )}
         </div>
@@ -617,9 +759,22 @@ export default function DocumentWorkspacePage({
               extractedText={extractedText}
               targetPage={targetPage}
               isOcrLoading={isOcrLoading}
-              onRunOcr={() => void handleRunOcr()}
-              onAskAIFromSelection={handleAskAIFromSelection}
-              onCreateFlashcardFromSelection={handleCreateFlashcardFromSelection}
+              isReadOnlyViewer={accessRole === 'viewer'}
+              onRunOcr={accessRole === 'owner' ? () => void handleRunOcr() : undefined}
+              onAskAIFromSelection={(text) => {
+                if (accessRole === 'viewer') {
+                  showToast(t('share.viewerLockedTitle'), 'info');
+                  return;
+                }
+                handleAskAIFromSelection(text);
+              }}
+              onCreateFlashcardFromSelection={(text) => {
+                if (accessRole === 'viewer') {
+                  showToast(t('share.viewerLockedTitle'), 'info');
+                  return;
+                }
+                handleCreateFlashcardFromSelection(text);
+              }}
             />
           )}
         </div>
@@ -662,7 +817,7 @@ export default function DocumentWorkspacePage({
               }`}
             >
               <Sparkles size={14} />
-              <span>Tóm tắt</span>
+              <span>{t('documents.tabSummary')}</span>
             </button>
 
             <button
@@ -672,11 +827,11 @@ export default function DocumentWorkspacePage({
                 activeTab === 'chat'
                   ? 'border-primary text-primary'
                   : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
+              } ${accessRole === 'viewer' ? 'opacity-65' : ''}`}
             >
-              <MessageSquare size={14} />
-              <span>Hỏi đáp RAG</span>
-              {messages.length > 0 && (
+              {accessRole === 'viewer' ? <Lock size={12} /> : <MessageSquare size={14} />}
+              <span>{t('documents.tabChat')}</span>
+              {accessRole !== 'viewer' && messages.length > 0 && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-canvas text-text-muted">
                   {messages.length}
                 </span>
@@ -690,11 +845,11 @@ export default function DocumentWorkspacePage({
                 activeTab === 'quiz'
                   ? 'border-primary text-primary'
                   : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
+              } ${accessRole === 'viewer' ? 'opacity-65' : ''}`}
             >
-              <HelpCircle size={14} />
-              <span>Trắc nghiệm</span>
-              {quizQuestions.length > 0 && (
+              {accessRole === 'viewer' ? <Lock size={12} /> : <HelpCircle size={14} />}
+              <span>{t('documents.tabQuiz')}</span>
+              {accessRole !== 'viewer' && quizQuestions.length > 0 && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-canvas text-text-muted">
                   {quizQuestions.length}
                 </span>
@@ -708,15 +863,28 @@ export default function DocumentWorkspacePage({
                 activeTab === 'flashcards'
                   ? 'border-primary text-primary'
                   : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
+              } ${accessRole === 'viewer' ? 'opacity-65' : ''}`}
             >
-              <Layers size={14} />
-              <span>Flashcard</span>
-              {flashcards.length > 0 && (
+              {accessRole === 'viewer' ? <Lock size={12} /> : <Layers size={14} />}
+              <span>{t('documents.tabFlashcard')}</span>
+              {accessRole !== 'viewer' && flashcards.length > 0 && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-canvas text-text-muted">
                   {flashcards.length}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('notes')}
+              className={`px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0 ${
+                activeTab === 'notes'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <StickyNote size={14} />
+              <span>{t('study.tabNotes')}</span>
             </button>
           </div>
 
@@ -745,38 +913,68 @@ export default function DocumentWorkspacePage({
                 isLoading={isSummaryLoading}
                 onRegenerate={handleRegenerateSummary}
                 onJumpToPage={handleJumpToPage}
+                readOnly={accessRole === 'viewer'}
               />
             )}
 
-            {activeTab === 'chat' && (
-              <ChatRagTab
-                messages={messages}
-                isLoading={isChatLoading}
-                onSendMessage={handleSendChatMessage}
-                onJumpToPage={handleJumpToPage}
-              />
+            {activeTab === 'notes' && document && (
+              <QuickNotesTab documentId={document.id} documentTitle={document.title} />
             )}
 
-            {activeTab === 'quiz' && (
-              <QuizTab
-                questions={quizQuestions}
-                isLoading={isQuizLoading}
-                onGenerateQuiz={handleGenerateQuiz}
-                onJumpToPage={handleJumpToPage}
-              />
-            )}
+            {activeTab !== 'summary' && activeTab !== 'notes' && accessRole === 'viewer' ? (
+              <div className="p-8 h-full flex flex-col items-center justify-center text-center">
+                <div className="w-11 h-11 rounded-xl border border-border-subtle bg-canvas flex items-center justify-center text-text-muted mb-3">
+                  <Lock size={19} />
+                </div>
+                <h3 className="text-sm font-semibold text-text-primary">
+                  {t('share.viewerLockedTitle')}
+                </h3>
+                <p className="mt-1.5 text-xs text-text-secondary max-w-sm leading-relaxed">
+                  {t('share.viewerLockedDesc', {
+                    username: ownerInfo?.username || 'owner',
+                  })}
+                </p>
+              </div>
+            ) : (
+              <>
+                {activeTab === 'chat' && (
+                  <ChatRagTab
+                    messages={messages}
+                    isLoading={isChatLoading}
+                    onSendMessage={handleSendChatMessage}
+                    onJumpToPage={handleJumpToPage}
+                  />
+                )}
 
-            {activeTab === 'flashcards' && (
-              <FlashcardTab
-                flashcards={flashcards}
-                isLoading={isFlashcardLoading}
-                onGenerateFlashcards={handleGenerateFlashcards}
-                onRateCard={handleRateFlashcard}
-              />
+                {activeTab === 'quiz' && (
+                  <QuizTab
+                    questions={quizQuestions}
+                    isLoading={isQuizLoading}
+                    onGenerateQuiz={handleGenerateQuiz}
+                    onJumpToPage={handleJumpToPage}
+                  />
+                )}
+
+                {activeTab === 'flashcards' && (
+                  <FlashcardTab
+                    flashcards={flashcards}
+                    isLoading={isFlashcardLoading}
+                    onGenerateFlashcards={handleGenerateFlashcards}
+                    onRateCard={handleRateFlashcard}
+                  />
+                )}
+              </>
             )}
           </div>
         </div>
       </div>
+
+      {/* Share Document Modal (Owner Only) */}
+      <ShareDocumentModal
+        isOpen={isShareModalOpen}
+        document={document ? { id: document.id, title: document.title } : null}
+        onClose={() => setIsShareModalOpen(false)}
+      />
     </div>
   );
 }

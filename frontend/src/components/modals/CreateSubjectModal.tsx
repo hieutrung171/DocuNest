@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { X, Plus, FolderPlus, AlertCircle, Save } from 'lucide-react';
 import type { Subject } from '@/types';
 import { subjectsApi } from '@/lib/api';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface CreateSubjectModalProps {
   isOpen: boolean;
@@ -31,6 +32,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
   editingSubject = null,
   onUpdateSubject,
 }) => {
+  const { t } = useLanguage();
   const [title, setTitle] = useState('');
   const [code, setCode] = useState('');
   const [semester, setSemester] = useState('Học kỳ 1 - 2026');
@@ -87,7 +89,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
 
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setErrorMsg('Vui lòng nhập tên môn học.');
+      setErrorMsg(t('subjects.nameRequired'));
       return;
     }
 
@@ -144,13 +146,8 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
             </div>
             <div>
               <h3 id="subject-modal-title" className="font-bold text-base text-text-primary">
-                {isEditing ? 'Chỉnh sửa môn học' : 'Tạo môn học mới'}
+                {isEditing ? t('subjects.editTitle') : t('subjects.createTitle')}
               </h3>
-              <p className="text-xs text-text-muted">
-                {isEditing
-                  ? 'Cập nhật thông tin và màu sắc nhận diện học phần'
-                  : 'Tổ chức tài liệu bài giảng và ôn tập theo học phần'}
-              </p>
             </div>
           </div>
           <button
@@ -158,7 +155,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
             onClick={handleResetAndClose}
             disabled={isSubmitting}
             className="btn-icon p-1 text-text-muted hover:text-text-primary cursor-pointer"
-            aria-label="Đóng hộp thoại"
+            aria-label={t('common.close')}
           >
             <X size={18} />
           </button>
@@ -177,13 +174,13 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
             {/* Title */}
             <div className="form-input-group">
               <label className="form-label">
-                Tên môn học <span className="text-status-danger">*</span>
+                {t('subjects.nameLabel')}
               </label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="VD: Cấu trúc dữ liệu và giải thuật"
+                placeholder={t('subjects.namePlaceholder')}
                 className="form-input text-xs"
                 autoFocus
               />
@@ -192,18 +189,18 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
             {/* Code & Credits */}
             <div className="grid grid-cols-2 gap-3">
               <div className="form-input-group">
-                <label className="form-label">Mã học phần</label>
+                <label className="form-label">{t('subjects.codeLabel')}</label>
                 <input
                   type="text"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  placeholder="VD: IT3010"
+                  placeholder={t('subjects.codePlaceholder')}
                   className="form-input text-xs uppercase"
                 />
               </div>
 
               <div className="form-input-group">
-                <label className="form-label">Số tín chỉ</label>
+                <label className="form-label">{t('subjects.creditsLabel')}</label>
                 <input
                   type="number"
                   min={1}
@@ -217,19 +214,19 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
 
             {/* Semester */}
             <div className="form-input-group">
-              <label className="form-label">Học kỳ / Năm học</label>
+              <label className="form-label">{t('subjects.semesterLabel')}</label>
               <input
                 type="text"
                 value={semester}
                 onChange={(e) => setSemester(e.target.value)}
-                placeholder="VD: Học kỳ 1 - 2026"
+                placeholder={t('subjects.semesterPlaceholder')}
                 className="form-input text-xs"
               />
             </div>
 
             {/* Color Tag */}
             <div className="form-input-group">
-              <label className="form-label">Màu định danh môn học</label>
+              <label className="form-label">{t('subjects.colorLabel')}</label>
               <div className="flex items-center gap-2 pt-1 flex-wrap">
                 {colorPresets.map((c) => (
                   <button
@@ -240,7 +237,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
                       colorHex === c ? 'ring-2 ring-offset-2 ring-primary scale-110' : 'hover:scale-105'
                     }`}
                     style={{ backgroundColor: c }}
-                    aria-label={`Chọn màu ${c}`}
+                    aria-label={c}
                   />
                 ))}
               </div>
@@ -248,11 +245,11 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
 
             {/* Description */}
             <div className="form-input-group">
-              <label className="form-label">Ghi chú môn học (không bắt buộc)</label>
+              <label className="form-label">{t('subjects.descriptionLabel')}</label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Thêm mô tả hoặc mục tiêu môn học..."
+                placeholder={t('subjects.descriptionPlaceholder')}
                 rows={2}
                 className="form-input text-xs resize-none"
               />
@@ -267,7 +264,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
               onClick={handleResetAndClose}
               className="btn btn-secondary text-xs cursor-pointer disabled:opacity-50"
             >
-              Hủy
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -284,11 +281,11 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
               <span>
                 {isSubmitting
                   ? isEditing
-                    ? 'Đang lưu...'
-                    : 'Đang tạo...'
+                    ? t('subjects.updating')
+                    : t('subjects.creating')
                   : isEditing
-                    ? 'Lưu thay đổi'
-                    : 'Tạo môn học'}
+                    ? t('subjects.updateButton')
+                    : t('subjects.createButton')}
               </span>
             </button>
           </div>

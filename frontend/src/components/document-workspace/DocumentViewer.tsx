@@ -4,6 +4,7 @@ import React, { useState, useRef } from 'react';
 import { FloatingSelectionMenu } from './FloatingSelectionMenu';
 import { RichText } from '@/components/common/RichText';
 import { FileText, Download, Eye, AlignLeft, ScanText, Clock, Sparkles } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { Document } from '@/types';
 
 interface DocumentViewerProps {
@@ -11,6 +12,13 @@ interface DocumentViewerProps {
   extractedText?: string | null;
   targetPage?: number;
   isOcrLoading?: boolean;
+  isReadOnlyViewer?: boolean;
+  hidePdfToolbar?: boolean;
+  compactToolbar?: boolean;
+  hideFilename?: boolean;
+  hideToolbar?: boolean;
+  controlledViewMode?: 'file' | 'text';
+  disableSelectionMenu?: boolean;
   onRunOcr?: () => void;
   onAskAIFromSelection: (text: string) => void;
   onCreateFlashcardFromSelection: (text: string) => void;
@@ -21,12 +29,22 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   extractedText,
   targetPage,
   isOcrLoading = false,
+  isReadOnlyViewer = false,
+  hidePdfToolbar = false,
+  compactToolbar = false,
+  hideFilename = false,
+  hideToolbar = false,
+  controlledViewMode,
+  disableSelectionMenu = false,
   onRunOcr,
   onAskAIFromSelection,
   onCreateFlashcardFromSelection,
 }) => {
+  const { lang } = useLanguage();
   const isPdf = document.fileType === 'pdf' && Boolean(document.fileUrl);
-  const [viewMode, setViewMode] = useState<'file' | 'text'>(isPdf ? 'file' : 'text');
+  const [internalViewMode, setInternalViewMode] = useState<'file' | 'text'>(isPdf ? 'file' : 'text');
+  const viewMode = controlledViewMode ?? internalViewMode;
+  const setViewMode = setInternalViewMode;
   const [selectionPosition, setSelectionPosition] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const contentAreaRef = useRef<HTMLDivElement>(null);
@@ -40,6 +58,11 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
       (pageCount > 0 ? wordCount / pageCount < 25 : wordCount < 30));
 
   const handleMouseUp = () => {
+    if (isReadOnlyViewer || disableSelectionMenu) {
+      setSelectionPosition(null);
+      setSelectedText('');
+      return;
+    }
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.toString().trim()) {
       setSelectionPosition(null);
@@ -62,19 +85,48 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   return (
     <div className="relative w-full h-full flex flex-col bg-canvas overflow-hidden">
       {/* Compact Viewer Toolbar */}
-      <div className="h-11 px-4 bg-surface border-b border-border-default flex items-center justify-between gap-3 shrink-0 text-xs">
+      {!hideToolbar && (
+      <div
+        className={`${
+          compactToolbar ? 'h-10' : 'h-11'
+        } px-4 bg-surface border-b border-border-default flex items-center justify-between gap-3 shrink-0 text-xs`}
+      >
         <div className="flex items-center gap-2 min-w-0">
-          <FileText size={14} className="text-primary shrink-0" />
-          <span className="font-medium text-text-primary truncate">{document.originalName}</span>
-          {document.metadata?.pageCount && (
-            <span className="text-[11px] text-text-muted shrink-0">
-              • {document.metadata.pageCount} trang
-            </span>
-          )}
-          {document.metadata?.wordCount !== undefined && (
-            <span className="text-[11px] text-text-muted shrink-0 hidden sm:inline">
-              • {document.metadata.wordCount.toLocaleString('vi-VN')} từ
-            </span>
+          {hideFilename ? (
+            (() => {
+              const metaParts: string[] = [];
+              if (document.metadata?.pageCount) {
+                metaParts.push(
+                  `${document.metadata.pageCount} ${lang === 'en' ? 'pages' : 'trang'}`
+                );
+              }
+              if (document.metadata?.wordCount !== undefined) {
+                metaParts.push(
+                  `${document.metadata.wordCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')} ${lang === 'en' ? 'words' : 'từ'}`
+                );
+              }
+              return metaParts.length > 0 ? (
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
+                  {metaParts.join(' · ')}
+                </span>
+              ) : null;
+            })()
+          ) : (
+            <>
+              <FileText size={14} className="text-zinc-400 shrink-0" />
+              <span className="font-medium text-text-primary truncate">{document.originalName}</span>
+              {document.metadata?.pageCount && (
+                <span className="text-[11px] text-text-muted shrink-0">
+                  • {document.metadata.pageCount} {lang === 'en' ? 'pages' : 'trang'}
+                </span>
+              )}
+              {document.metadata?.wordCount !== undefined && (
+                <span className="text-[11px] text-text-muted shrink-0 hidden sm:inline">
+                  • {document.metadata.wordCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}{' '}
+                  {lang === 'en' ? 'words' : 'từ'}
+                </span>
+              )}
+            </>
           )}
         </div>
 
@@ -134,7 +186,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
             </div>
           )}
 
-          {document.fileUrl && (
+          {document.fileUrl && !isReadOnlyViewer && (
             <a
               href={document.fileUrl}
               target="_blank"
@@ -148,13 +200,23 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Main Content Area */}
       {viewMode === 'file' && isPdf ? (
-        <div className="flex-1 w-full h-full bg-neutral-100">
+        <div className="flex-1 w-full h-full bg-neutral-100 dark:bg-zinc-950">
           <iframe
-            key={targetPage ? `pdf-page-${targetPage}` : 'pdf-default'}
-            src={targetPage ? `${document.fileUrl}#page=${targetPage}` : document.fileUrl}
+            key={`${targetPage ? `pdf-page-${targetPage}` : 'pdf-default'}-${isReadOnlyViewer || hidePdfToolbar ? 'notb' : 'tb'}`}
+            src={(() => {
+              const hashParts: string[] = [];
+              if (targetPage) hashParts.push(`page=${targetPage}`);
+              if (isReadOnlyViewer || hidePdfToolbar) {
+                hashParts.push('toolbar=0', 'navpanes=0');
+              }
+              return hashParts.length > 0
+                ? `${document.fileUrl}#${hashParts.join('&')}`
+                : document.fileUrl;
+            })()}
             title={document.title}
             className="w-full h-full border-0"
           />
@@ -170,9 +232,11 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               <h2 className="text-lg font-semibold text-text-primary tracking-tight">
                 {document.title}
               </h2>
-              <p className="text-xs text-text-muted mt-1">
-                Bôi đen bất kỳ đoạn văn bản nào bên dưới để hỏi AI hoặc tạo nhanh thẻ Flashcard.
-              </p>
+              {!isReadOnlyViewer && !disableSelectionMenu && (
+                <p className="text-xs text-text-muted mt-1">
+                  Bôi đen bất kỳ đoạn văn bản nào bên dưới để hỏi AI hoặc tạo nhanh thẻ Flashcard.
+                </p>
+              )}
             </div>
 
             {/* Banner gợi ý OCR cho PDF scan / ít chữ */}
@@ -220,7 +284,9 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                 <p className="text-xs text-text-muted max-w-md mx-auto">
                   {isPdf
                     ? 'Tệp PDF dạng ảnh scan không có lớp chữ sẵn. Hãy bấm nút "Quét OCR bằng AI" ở trên để đọc nội dung.'
-                    : 'Không thể trích xuất văn bản tự động từ tệp này. Bạn vẫn có thể tải tệp gốc về máy.'}
+                    : isReadOnlyViewer
+                      ? 'Không thể trích xuất văn bản tự động từ tệp này.'
+                      : 'Không thể trích xuất văn bản tự động từ tệp này. Bạn vẫn có thể tải tệp gốc về máy.'}
                 </p>
               </div>
             )}
@@ -228,20 +294,22 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
         </div>
       )}
 
-      {/* Floating Selection Context Menu */}
-      <FloatingSelectionMenu
-        position={selectionPosition}
-        selectedText={selectedText}
-        onAskAI={(text) => {
-          onAskAIFromSelection(text);
-          setSelectionPosition(null);
-        }}
-        onCreateFlashcard={(text) => {
-          onCreateFlashcardFromSelection(text);
-          setSelectionPosition(null);
-        }}
-        onClose={() => setSelectionPosition(null)}
-      />
+      {/* Floating Selection Context Menu (disabled in View-only mode) */}
+      {!isReadOnlyViewer && (
+        <FloatingSelectionMenu
+          position={selectionPosition}
+          selectedText={selectedText}
+          onAskAI={(text) => {
+            onAskAIFromSelection(text);
+            setSelectionPosition(null);
+          }}
+          onCreateFlashcard={(text) => {
+            onCreateFlashcardFromSelection(text);
+            setSelectionPosition(null);
+          }}
+          onClose={() => setSelectionPosition(null)}
+        />
+      )}
     </div>
   );
 };

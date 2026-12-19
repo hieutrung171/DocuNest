@@ -1,13 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
-  Bot,
   MessageSquare,
-  Send,
+  ArrowUp,
   UploadCloud,
-  Sparkles,
   BookOpen,
   FileText,
   Trash2,
@@ -22,13 +21,14 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { RichText } from '@/components/common/RichText';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
 import { useToast } from '@/context/ToastContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { Subject, Document, ChatMessage, Citation } from '@/types';
 import { aiApi, documentsApi, subjectsApi } from '@/lib/api';
 
-const SUGGESTED_PROMPTS = [
-  'Tóm tắt những khái niệm và thuật toán quan trọng nhất trong tài liệu này',
-  'So sánh ưu nhược điểm và độ phức tạp của các thuật toán chính',
-  'Liệt kê các công thức, định lý cần nhớ để ôn thi',
+const SUGGESTED_PROMPT_KEYS = [
+  'chat.suggestion1',
+  'chat.suggestion2',
+  'chat.suggestion3',
 ];
 
 function deduplicateCitations(citations?: Citation[]): Citation[] {
@@ -45,13 +45,18 @@ function deduplicateCitations(citations?: Citation[]): Citation[] {
   return result;
 }
 
-export default function ChatPage() {
+function ChatPageContent() {
   const { showToast } = useToast();
+  const { t } = useLanguage();
+  const searchParams = useSearchParams();
+  const paramDocId = searchParams.get('docId');
+  const paramSubjectId = searchParams.get('subjectId');
+
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedSubjectId, setSelectedSubjectId] = useState('all');
-  const [selectedDocId, setSelectedDocId] = useState('all');
+  const [selectedSubjectId, setSelectedSubjectId] = useState(paramSubjectId || 'all');
+  const [selectedDocId, setSelectedDocId] = useState(paramDocId || 'all');
   const [inputValue, setInputValue] = useState('');
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -68,6 +73,25 @@ export default function ChatPage() {
     subjectsApi.getAll().then(setSubjects).catch(() => {});
     documentsApi.getAll().then(setDocuments).catch(() => {});
   }, []);
+
+  // Sync context dropdowns when navigating with ?docId=...&subjectId=...
+  useEffect(() => {
+    if (paramSubjectId) {
+      setSelectedSubjectId(paramSubjectId);
+    }
+    if (paramDocId) {
+      setSelectedDocId(paramDocId);
+    }
+  }, [paramDocId, paramSubjectId]);
+
+  // If docId was provided without subjectId, auto-sync subjectId once documents load
+  useEffect(() => {
+    if (!paramDocId || paramSubjectId || documents.length === 0) return;
+    const matched = documents.find((d) => String(d.id) === String(paramDocId));
+    if (matched?.subjectId) {
+      setSelectedSubjectId(String(matched.subjectId));
+    }
+  }, [paramDocId, paramSubjectId, documents]);
 
   useEffect(() => {
     let active = true;
@@ -147,7 +171,7 @@ export default function ChatPage() {
       ]);
     } catch (err: unknown) {
       const errorText =
-        err instanceof Error ? err.message : 'Không thể kết nối tới trợ lý AI.';
+        err instanceof Error ? err.message : 'Không thể kết nối tới hệ thống hỏi đáp.';
       setMessages((prev) => [
         ...prev,
         {
@@ -172,10 +196,10 @@ export default function ChatPage() {
     try {
       await navigator.clipboard.writeText(content);
       setCopiedId(id);
-      showToast('Đã sao chép câu trả lời', 'success');
+      showToast(t('chat.copiedAnswer'), 'success');
       setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2000);
     } catch {
-      showToast('Không thể sao chép nội dung', 'error');
+      showToast(t('common.copyFailed'), 'error');
     }
   };
 
@@ -187,11 +211,14 @@ export default function ChatPage() {
       });
       setMessages([]);
       setIsClearModalOpen(false);
-      showToast('Đã xóa lịch sử hỏi đáp', 'success');
+      showToast(t('chat.clearHistorySuccess'), 'success');
     } catch {
-      showToast('Không thể xóa lịch sử hỏi đáp', 'error');
+      showToast(t('chat.clearHistoryError'), 'error');
     }
   };
+
+  const isSubjectFiltered = selectedSubjectId !== 'all';
+  const isDocFiltered = selectedDocId !== 'all';
 
   return (
     <div className="dms-app-layout">
@@ -205,147 +232,155 @@ export default function ChatPage() {
 
       <div className="dms-workspace">
         <Header
-          pageTitle="Hỏi đáp"
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          pageTitle={t('nav.chat')}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
         <div className="dms-content-wrapper">
-          <main className="dms-main-view flex flex-col gap-4">
-            {/* Page Header & Compact Context Bar */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-border-subtle">
-              <div className="min-w-0">
-                <h1 className="text-xl font-bold text-text-primary flex items-center gap-2">
-                  <Bot size={20} className="text-primary shrink-0" />
-                  <span>Hỏi đáp RAG thông minh</span>
-                </h1>
-                <p className="text-xs text-text-muted mt-0.5">
-                  Đặt câu hỏi trực tiếp — AI sẽ đối chiếu tài liệu bài giảng, trích dẫn số trang và giải thích rõ ràng.
-                </p>
-              </div>
-
-              {/* Compact Side-by-side Context Filters */}
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
-                <div className="relative flex items-center">
-                  <BookOpen
-                    size={13}
-                    className="absolute left-2.5 text-text-muted pointer-events-none"
-                  />
-                  <select
-                    value={selectedSubjectId}
-                    onChange={(e) => handleSubjectChange(e.target.value)}
-                    aria-label="Chọn môn học"
-                    className="h-9 pl-7 pr-7 rounded-xl text-xs font-medium bg-surface text-text-primary border border-border-default hover:border-primary/50 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary-500/20 cursor-pointer transition-colors max-w-[200px] truncate"
-                  >
-                    <option value="all">Tất cả môn học ({subjects.length})</option>
-                    {subjects.map((sub) => (
-                      <option key={sub.id} value={sub.id}>
-                        {sub.code ? `[${sub.code}] ` : ''}
-                        {sub.title}
-                      </option>
-                    ))}
-                  </select>
+          <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white dark:bg-zinc-950">
+            {/* Slim Context Toolbar */}
+            <div className="px-4 sm:px-6 py-3 border-b border-zinc-200/80 dark:border-white/[0.06] bg-white/90 dark:bg-zinc-950/90 backdrop-blur-xs shrink-0">
+              <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <h1 className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                    {t('chat.pageTitle')}
+                  </h1>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                    {t('chat.pageSubtitle')}
+                  </p>
                 </div>
 
-                <div className="relative flex items-center">
-                  <FileText
-                    size={13}
-                    className="absolute left-2.5 text-text-muted pointer-events-none"
-                  />
-                  <select
-                    value={selectedDocId}
-                    onChange={(e) => setSelectedDocId(e.target.value)}
-                    disabled={filteredDocuments.length === 0}
-                    aria-label="Chọn tài liệu"
-                    className="h-9 pl-7 pr-7 rounded-xl text-xs font-medium bg-surface text-text-primary border border-border-default hover:border-primary/50 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary-500/20 cursor-pointer disabled:opacity-50 transition-colors max-w-[230px] truncate"
-                  >
-                    <option value="all">
-                      {filteredDocuments.length === 0
-                        ? 'Chưa có tài liệu'
-                        : `Tất cả tài liệu (${filteredDocuments.length})`}
-                    </option>
-                    {filteredDocuments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {/* Neutral Context Dropdowns + Clear Action */}
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <div className="relative flex items-center">
+                    <BookOpen
+                      size={13}
+                      className="absolute left-2.5 text-zinc-400 pointer-events-none"
+                    />
+                    <select
+                      value={selectedSubjectId}
+                      onChange={(e) => handleSubjectChange(e.target.value)}
+                      aria-label={t('dashboard.filterAllSubjects')}
+                      className={`h-9 pl-7 pr-7 rounded-lg text-xs font-medium border focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 cursor-pointer transition-colors max-w-[200px] truncate ${
+                        isSubjectFiltered
+                          ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border-zinc-300 dark:border-zinc-700'
+                          : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      <option value="all">{t('chat.allSubjects', { count: subjects.length })}</option>
+                      {subjects.map((sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.code ? `[${sub.code}] ` : ''}
+                          {sub.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                {messages.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setIsClearModalOpen(true)}
-                    title="Xóa lịch sử hỏi đáp"
-                    className="h-9 px-3 rounded-xl text-xs font-medium text-text-secondary hover:text-error bg-surface hover:bg-error/10 border border-border-default hover:border-error/30 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Trash2 size={13} />
-                    <span className="hidden sm:inline">Xóa lịch sử</span>
-                  </button>
-                )}
+                  <div className="relative flex items-center">
+                    <FileText
+                      size={13}
+                      className="absolute left-2.5 text-zinc-400 pointer-events-none"
+                    />
+                    <select
+                      value={selectedDocId}
+                      onChange={(e) => setSelectedDocId(e.target.value)}
+                      disabled={filteredDocuments.length === 0}
+                      aria-label={t('nav.allDocuments')}
+                      className={`h-9 pl-7 pr-7 rounded-lg text-xs font-medium border focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 cursor-pointer disabled:opacity-50 transition-colors max-w-[230px] truncate ${
+                        isDocFiltered
+                          ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border-zinc-300 dark:border-zinc-700'
+                          : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                      }`}
+                    >
+                      <option value="all">
+                        {filteredDocuments.length === 0
+                          ? t('chat.noDocuments')
+                          : t('chat.allDocuments', { count: filteredDocuments.length })}
+                      </option>
+                      {filteredDocuments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsClearModalOpen(true)}
+                      title={t('chat.clearHistory')}
+                      className="h-9 px-2.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 bg-white dark:bg-zinc-900 hover:bg-red-50 dark:hover:bg-red-500/10 border border-zinc-200 dark:border-zinc-800 hover:border-red-200 dark:hover:border-red-500/30 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Trash2 size={13} />
+                      <span className="hidden sm:inline">{t('chat.clearHistory')}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Empty State when no document exists */}
-            {!hasContext && !isLoadingHistory && (
-              <EmptyState
-                icon={Bot}
-                title="Chưa có tài liệu làm căn cứ hỏi đáp"
-                description="AI cần ít nhất một tài liệu bài giảng (PDF, Word, PPTX) được tải lên để đối chiếu nội dung và trích xuất câu trả lời chính xác."
-                actionLabel="Tải lên tài liệu đầu tiên"
-                actionIcon={UploadCloud}
-                onAction={() => (window.location.href = '/')}
-              />
-            )}
-
-            {/* Chat Workspace */}
-            {(hasContext || isLoadingHistory) && (
-              <div className="flex-1 flex flex-col bg-surface border border-border-default rounded-2xl overflow-hidden shadow-xs h-[calc(100vh-205px)] min-h-[460px]">
-                {/* Messages Body */}
-                <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
-                  <div className="w-full space-y-5">
+            {/* Empty Context State */}
+            {!hasContext && !isLoadingHistory ? (
+              <div className="flex-1 flex items-center justify-center p-6">
+                <EmptyState
+                  icon={MessageSquare}
+                  title={t('chat.emptyContextTitle')}
+                  description={t('chat.emptyContextDesc')}
+                  actionLabel={t('chat.emptyContextAction')}
+                  actionIcon={UploadCloud}
+                  onAction={() => (window.location.href = '/dashboard')}
+                />
+              </div>
+            ) : (
+              /* Seamless Claude / ChatGPT Centered Reading Stream */
+              <>
+                <div className="flex-1 overflow-y-auto thin-scrollbar px-4 sm:px-6 py-8">
+                  <div className="max-w-3xl mx-auto w-full space-y-8">
                     {isLoadingHistory ? (
-                      <div className="space-y-4 animate-pulse py-4">
-                        <div className="h-12 bg-border-subtle rounded-2xl w-1/3 ml-auto" />
-                        <div className="h-28 bg-border-subtle rounded-2xl w-4/5" />
-                        <div className="h-10 bg-border-subtle rounded-2xl w-1/4 ml-auto" />
+                      <div className="space-y-6 animate-pulse py-4">
+                        <div className="h-10 bg-zinc-100 dark:bg-zinc-800/70 rounded-2xl w-2/5 ml-auto" />
+                        <div className="space-y-2.5 w-11/12">
+                          <div className="h-4 bg-zinc-100 dark:bg-zinc-800/70 rounded w-3/4" />
+                          <div className="h-4 bg-zinc-100 dark:bg-zinc-800/70 rounded w-full" />
+                          <div className="h-4 bg-zinc-100 dark:bg-zinc-800/70 rounded w-5/6" />
+                        </div>
                       </div>
                     ) : visibleMessages.length === 0 ? (
-                      <div className="py-12 flex flex-col items-center justify-center text-center px-4">
-                        <div className="w-12 h-12 rounded-2xl bg-primary-subtle text-primary flex items-center justify-center mb-3.5">
-                          <MessageSquare size={22} />
+                      <div className="py-12 sm:py-16 flex flex-col items-center justify-center text-center">
+                        <div className="w-11 h-11 rounded-2xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-white/[0.08] flex items-center justify-center mb-4">
+                          <img
+                            src="/brand/docunest-mark.png"
+                            alt=""
+                            className="w-6 h-6 object-contain"
+                          />
                         </div>
-                        <h4 className="font-semibold text-base text-text-primary mb-1">
-                          {searchQuery
-                            ? 'Không tìm thấy tin nhắn phù hợp'
-                            : 'Bắt đầu phiên hỏi đáp tài liệu'}
-                        </h4>
-                        <p className="text-xs sm:text-sm text-text-muted max-w-md mb-6">
-                          {searchQuery
-                            ? 'Thử tìm với từ khóa khác hoặc xóa bộ lọc tìm kiếm.'
-                            : 'Chọn môn học hoặc tài liệu ở góc trên rồi đặt câu hỏi. AI sẽ trích dẫn chính xác số trang liên quan.'}
+                        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-1.5">
+                          {searchQuery ? t('chat.noSearchMatchTitle') : t('chat.startTitle')}
+                        </h2>
+                        <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mb-8 leading-relaxed">
+                          {searchQuery ? t('chat.noSearchMatchDesc') : t('chat.startDesc')}
                         </p>
 
                         {!searchQuery && (
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 w-full max-w-2xl">
-                            {SUGGESTED_PROMPTS.map((prompt) => (
-                              <button
-                                key={prompt}
-                                type="button"
-                                onClick={() => sendQuery(prompt)}
-                                disabled={isSending}
-                                className="text-left p-3 rounded-xl bg-canvas hover:bg-primary-subtle/50 border border-border-default hover:border-primary/40 transition-all cursor-pointer group"
-                              >
-                                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-primary mb-1">
-                                  <Sparkles size={12} />
-                                  <span>Gợi ý</span>
-                                </div>
-                                <p className="text-xs text-text-secondary group-hover:text-text-primary leading-relaxed line-clamp-3">
-                                  {prompt}
-                                </p>
-                              </button>
-                            ))}
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
+                            {SUGGESTED_PROMPT_KEYS.map((key) => {
+                              const prompt = t(key);
+                              return (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  onClick={() => void sendQuery(prompt)}
+                                  disabled={isSending}
+                                  className="text-left p-4 rounded-xl bg-zinc-50/70 hover:bg-zinc-100/80 dark:bg-zinc-900/60 dark:hover:bg-zinc-800/80 border border-zinc-200/80 dark:border-white/[0.08] hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors cursor-pointer"
+                                >
+                                  <p className="text-xs sm:text-[13px] text-zinc-700 dark:text-zinc-300 leading-relaxed line-clamp-3">
+                                    {prompt}
+                                  </p>
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -356,106 +391,97 @@ export default function ChatPage() {
                           ? deduplicateCitations(m.citations)
                           : [];
 
-                        return (
-                          <div
-                            key={m.id}
-                            className={`flex gap-3 items-start ${
-                              isUser ? 'justify-end' : 'justify-start'
-                            }`}
-                          >
-                            {!isUser && (
-                              <div className="w-8 h-8 rounded-xl bg-primary-subtle text-primary border border-primary/15 flex items-center justify-center shrink-0 mt-0.5">
-                                <Bot size={16} />
-                              </div>
-                            )}
-
-                            <div
-                              className={`group flex flex-col gap-1.5 ${
-                                isUser
-                                  ? 'max-w-[78%] items-end'
-                                  : 'max-w-[90%] sm:max-w-[85%] items-start'
-                              }`}
-                            >
-                              <div
-                                className={`rounded-2xl px-4 py-3.5 shadow-2xs ${
-                                  isUser
-                                    ? 'bg-primary text-white rounded-tr-sm'
-                                    : 'bg-canvas border border-border-default text-text-primary rounded-tl-sm'
-                                }`}
-                              >
+                        if (isUser) {
+                          return (
+                            <div key={m.id} className="flex justify-end">
+                              <div className="max-w-[82%] bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100 rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed">
                                 <RichText
                                   content={m.content}
-                                  invert={isUser}
-                                  className="text-[13.5px] sm:text-sm leading-6"
+                                  className="text-[15px] leading-relaxed"
                                 />
-
-                                {/* Citations Bar */}
-                                {uniqueCitations.length > 0 && (
-                                  <div className="mt-3 pt-2.5 border-t border-border-subtle flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[11px] font-medium text-text-muted mr-1">
-                                      Nguồn tham khảo:
-                                    </span>
-                                    {uniqueCitations.map((cite) => (
-                                      <Link
-                                        key={`${cite.documentId}-${cite.pageNumber ?? 0}`}
-                                        href={`/documents/${cite.documentId}?tab=chat`}
-                                        title={cite.documentTitle}
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-surface hover:bg-primary-subtle text-primary border border-border-default hover:border-primary/40 transition-colors max-w-[220px]"
-                                      >
-                                        <FileText size={11} className="shrink-0" />
-                                        <span className="truncate">
-                                          {cite.documentTitle}
-                                        </span>
-                                        {cite.pageNumber ? (
-                                          <span className="shrink-0 font-semibold">
-                                            · Tr.{cite.pageNumber}
-                                          </span>
-                                        ) : null}
-                                        <ExternalLink size={10} className="shrink-0 opacity-70" />
-                                      </Link>
-                                    ))}
-                                  </div>
-                                )}
                               </div>
+                            </div>
+                          );
+                        }
 
-                              {/* Assistant Action Row */}
-                              {!isUser && (
-                                <div className="flex items-center gap-2 px-1 opacity-70 group-hover:opacity-100 transition-opacity">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopy(m.id, m.content)}
-                                    className="inline-flex items-center gap-1 text-[11px] text-text-muted hover:text-text-primary cursor-pointer transition-colors"
-                                  >
-                                    {copiedId === m.id ? (
-                                      <>
-                                        <Check size={12} className="text-success" />
-                                        <span className="text-success">Đã sao chép</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Copy size={12} />
-                                        <span>Sao chép</span>
-                                      </>
-                                    )}
-                                  </button>
+                        return (
+                          <div key={m.id} className="group flex gap-3.5 items-start">
+                            {/* Minimalist Neutral Avatar */}
+                            <div className="w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center shrink-0 mt-1">
+                              <img
+                                src="/brand/docunest-mark.png"
+                                alt=""
+                                className="w-4 h-4 object-contain"
+                              />
+                            </div>
+
+                            {/* Unboxed Clean Reading Area */}
+                            <div className="flex-1 min-w-0 space-y-3">
+                              <RichText content={m.content} variant="chat" />
+
+                              {/* Neutral Reference Chips */}
+                              {uniqueCitations.length > 0 && (
+                                <div className="pt-2 flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 mr-1">
+                                    {t('chat.references')}
+                                  </span>
+                                  {uniqueCitations.map((cite) => (
+                                    <Link
+                                      key={`${cite.documentId}-${cite.pageNumber ?? 0}`}
+                                      href={`/documents/${cite.documentId}?tab=chat`}
+                                      title={cite.documentTitle}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-white/10 transition-colors max-w-[240px]"
+                                    >
+                                      <FileText size={11} className="text-zinc-400 shrink-0" />
+                                      <span className="truncate">{cite.documentTitle}</span>
+                                      {cite.pageNumber ? (
+                                        <span className="shrink-0 font-semibold text-zinc-500 dark:text-zinc-400">
+                                          · {t('chat.pageShort', { page: cite.pageNumber })}
+                                        </span>
+                                      ) : null}
+                                      <ExternalLink size={10} className="shrink-0 opacity-60" />
+                                    </Link>
+                                  ))}
                                 </div>
                               )}
+
+                              {/* Subtle Copy Action */}
+                              <div className="flex items-center gap-2 pt-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopy(m.id, m.content)}
+                                  className="inline-flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-md text-xs text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 cursor-pointer transition-colors"
+                                >
+                                  {copiedId === m.id ? (
+                                    <>
+                                      <Check size={13} className="text-emerald-600 dark:text-emerald-400" />
+                                      <span className="text-emerald-600 dark:text-emerald-400">
+                                        {t('common.copied')}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy size={13} />
+                                      <span>{t('common.copy')}</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );
                       })
                     )}
 
-                    {/* Inline AI Typing Indicator */}
+                    {/* Minimalist Typing Indicator */}
                     {isSending && (
-                      <div className="flex gap-3 items-start justify-start">
-                        <div className="w-8 h-8 rounded-xl bg-primary-subtle text-primary border border-primary/15 flex items-center justify-center shrink-0 mt-0.5">
-                          <Bot size={16} />
+                      <div className="flex gap-3.5 items-center">
+                        <div className="w-7 h-7 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center shrink-0">
+                          <Loader2 size={14} className="animate-spin text-zinc-500 dark:text-zinc-400" />
                         </div>
-                        <div className="rounded-2xl rounded-tl-sm px-4 py-3 bg-canvas border border-border-default text-text-secondary inline-flex items-center gap-2.5 text-xs sm:text-sm">
-                          <Loader2 size={15} className="animate-spin text-primary shrink-0" />
-                          <span>AI đang đọc &amp; đối chiếu tài liệu...</span>
-                        </div>
+                        <span className="text-sm text-zinc-500 dark:text-zinc-400">
+                          {t('chat.thinking')}
+                        </span>
                       </div>
                     )}
 
@@ -463,49 +489,59 @@ export default function ChatPage() {
                   </div>
                 </div>
 
-                {/* Input Form */}
-                <form
-                  onSubmit={handleSendMessage}
-                  className="px-4 sm:px-6 py-3.5 border-t border-border-default bg-surface shrink-0"
-                >
-                  <div className="w-full relative flex items-center">
-                    <input
-                      type="text"
-                      value={inputValue}
-                      onChange={(e) => setInputValue(e.target.value)}
-                      disabled={isSending}
-                      placeholder="Hỏi bất kỳ điều gì về môn học hoặc tài liệu đã chọn..."
-                      className="w-full text-sm pl-4 pr-12 py-3 rounded-xl border border-border-default bg-canvas focus:bg-surface focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary-500/20 disabled:opacity-60 transition-all"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!inputValue.trim() || isSending}
-                      aria-label="Gửi câu hỏi"
-                      className="absolute right-2 p-2 rounded-lg bg-primary text-white hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
-                    >
-                      {isSending ? (
-                        <Loader2 size={15} className="animate-spin" />
-                      ) : (
-                        <Send size={15} />
-                      )}
-                    </button>
-                  </div>
-                </form>
-              </div>
+                {/* Centered Clean Bottom Chat Input */}
+                <div className="px-4 sm:px-6 pb-5 pt-2 shrink-0 bg-white dark:bg-zinc-950">
+                  <form
+                    onSubmit={handleSendMessage}
+                    className="max-w-3xl mx-auto w-full"
+                  >
+                    <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 focus-within:border-zinc-400 dark:focus-within:border-zinc-600 bg-white dark:bg-zinc-900 shadow-xs transition-colors flex items-center pl-4 pr-2 py-2 gap-2">
+                      <input
+                        type="text"
+                        value={inputValue}
+                        onChange={(e) => setInputValue(e.target.value)}
+                        disabled={isSending}
+                        placeholder={t('chat.inputPlaceholder')}
+                        className="flex-1 bg-transparent text-sm sm:text-[15px] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none disabled:opacity-60 py-1"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!inputValue.trim() || isSending}
+                        aria-label={t('chat.sendAria')}
+                        className="w-9 h-9 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer inline-flex items-center justify-center shrink-0 transition-colors"
+                      >
+                        {isSending ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : (
+                          <ArrowUp size={17} strokeWidth={2.2} />
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </>
             )}
-          </main>
+          </div>
         </div>
       </div>
 
       <ConfirmModal
         isOpen={isClearModalOpen}
-        title="Xóa lịch sử hỏi đáp?"
-        description="Toàn bộ tin nhắn trong phạm vi tài liệu đang chọn sẽ bị xóa vĩnh viễn và không thể hoàn tác."
-        confirmLabel="Xóa lịch sử"
+        title={t('chat.clearHistoryTitle')}
+        description={t('chat.clearHistoryDesc')}
+        confirmLabel={t('chat.clearHistory')}
         variant="danger"
         onConfirm={handleClearHistory}
         onCancel={() => setIsClearModalOpen(false)}
       />
     </div>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Suspense fallback={null}>
+      <ChatPageContent />
+    </Suspense>
   );
 }

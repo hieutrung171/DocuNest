@@ -7,7 +7,7 @@ import {
   FileText,
   Folder,
   FolderPlus,
-  HelpCircle,
+  ClipboardCheck,
   Moon,
   Search,
   Settings,
@@ -120,7 +120,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'act-chat',
         group: 'Hành động nhanh',
-        title: 'Mở Hỏi đáp AI (RAG)',
+        title: 'Mở Hỏi đáp',
         subtitle: 'Tra cứu kiến thức trên toàn bộ tài liệu',
         icon: <Bot size={15} className="text-primary" />,
         onSelect: () => {
@@ -140,14 +140,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
-        id: 'act-quizzes',
+        id: 'act-mock-exam',
         group: 'Hành động nhanh',
-        title: 'Mở Ngân hàng Quiz',
-        subtitle: 'Ôn tập các câu hỏi trắc nghiệm AI',
-        icon: <HelpCircle size={15} className="text-secondary" />,
+        title: 'Thi thử tính giờ',
+        subtitle: 'Tạo đề thi trắc nghiệm có đồng hồ đếm ngược',
+        icon: <ClipboardCheck size={15} className="text-amber-500" />,
         onSelect: () => {
           onClose();
-          router.push('/quizzes');
+          router.push('/mock-exam');
         },
       },
       {

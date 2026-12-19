@@ -15,10 +15,12 @@ import {
   X,
   Upload,
   Trash2,
+  Copy,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { resolveMediaUrl, subjectsApi, usersApi } from '@/lib/api';
 import type { Subject, UserStats } from '@/types';
 
@@ -35,6 +37,7 @@ const AVATAR_COLORS = [
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5MB
+const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
 interface ToastState {
   type: 'success' | 'error';
@@ -44,9 +47,11 @@ interface ToastState {
 export default function ProfilePage() {
   const router = useRouter();
   const { user, isLoading: isAuthLoading, updateUserState } = useAuth();
+  const { lang, t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [stats, setStats] = useState<UserStats | null>(null);
@@ -54,6 +59,9 @@ export default function ProfilePage() {
 
   // Form states
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [copiedUsername, setCopiedUsername] = useState(false);
   const [avatarColor, setAvatarColor] = useState('#0D9488');
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
@@ -71,6 +79,8 @@ export default function ProfilePage() {
   useEffect(() => {
     if (user) {
       setName(user.name || '');
+      setUsername(user.username || '');
+      setUsernameError(null);
       setAvatarColor(user.avatar_color || '#0D9488');
     }
   }, [user]);
@@ -109,25 +119,34 @@ export default function ProfilePage() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  const handleCopyUsername = async () => {
+    const target = (username.trim().toLowerCase() || user?.username || '').replace(/^@+/, '');
+    if (!target) return;
+    try {
+      await navigator.clipboard.writeText(`@${target}`);
+      setCopiedUsername(true);
+      setToast({
+        type: 'success',
+        message: t('share.usernameCopiedToast', { username: target }),
+      });
+      window.setTimeout(() => setCopiedUsername(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
   const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    // Reset input value so re-selecting the same file still fires onChange
     e.target.value = '';
     if (!file) return;
 
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setToast({
-        type: 'error',
-        message: 'Chỉ hỗ trợ ảnh định dạng JPG, PNG, WEBP hoặc GIF.',
-      });
+      setToast({ type: 'error', message: t('profile.errAvatarType') });
       return;
     }
 
     if (file.size > MAX_AVATAR_BYTES) {
-      setToast({
-        type: 'error',
-        message: 'Dung lượng ảnh tối đa là 5MB.',
-      });
+      setToast({ type: 'error', message: t('profile.errAvatarSize') });
       return;
     }
 
@@ -135,10 +154,9 @@ export default function ProfilePage() {
       setIsUploadingAvatar(true);
       const updatedUser = await usersApi.uploadAvatar(file);
       updateUserState(updatedUser);
-      setToast({ type: 'success', message: 'Đã cập nhật ảnh đại diện.' });
+      setToast({ type: 'success', message: t('profile.avatarUpdated') });
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Không thể tải ảnh lên. Vui lòng thử lại.';
+      const msg = err instanceof Error ? err.message : t('common.errorGeneric');
       setToast({ type: 'error', message: msg });
     } finally {
       setIsUploadingAvatar(false);
@@ -150,10 +168,9 @@ export default function ProfilePage() {
       setIsRemovingAvatar(true);
       const updatedUser = await usersApi.updateMe({ avatar_url: null });
       updateUserState(updatedUser);
-      setToast({ type: 'success', message: 'Đã xóa ảnh đại diện.' });
+      setToast({ type: 'success', message: t('profile.avatarRemoved') });
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Không thể xóa ảnh đại diện.';
+      const msg = err instanceof Error ? err.message : t('common.errorGeneric');
       setToast({ type: 'error', message: msg });
     } finally {
       setIsRemovingAvatar(false);
@@ -162,23 +179,46 @@ export default function ProfilePage() {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
+    setUsernameError(null);
+
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setToast({ type: 'error', message: 'Họ và tên không được để trống.' });
+      setToast({ type: 'error', message: t('profile.errEmptyName') });
+      return;
+    }
+
+    const normalizedUsername = username.trim().replace(/^@+/, '').toLowerCase();
+    const isUsernameChanged = normalizedUsername !== user.username;
+
+    if (isUsernameChanged && !USERNAME_REGEX.test(normalizedUsername)) {
+      setUsernameError(t('profile.usernameInvalid'));
       return;
     }
 
     try {
       setIsSaving(true);
-      const updatedUser = await usersApi.updateMe({
+      const payload: {
+        name: string;
+        avatar_color: string;
+        username?: string;
+      } = {
         name: trimmedName,
         avatar_color: avatarColor,
-      });
+      };
+      if (isUsernameChanged) {
+        payload.username = normalizedUsername;
+      }
+
+      const updatedUser = await usersApi.updateMe(payload);
       updateUserState(updatedUser);
-      setToast({ type: 'success', message: 'Đã cập nhật hồ sơ cá nhân.' });
+      setUsername(updatedUser.username);
+      setToast({ type: 'success', message: t('profile.saveSuccess') });
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Không thể cập nhật hồ sơ. Vui lòng thử lại.';
+      const msg = err instanceof Error ? err.message : t('common.errorGeneric');
+      if (msg.toLowerCase().includes('username')) {
+        setUsernameError(msg);
+      }
       setToast({ type: 'error', message: msg });
     } finally {
       setIsSaving(false);
@@ -188,7 +228,7 @@ export default function ProfilePage() {
   const formatJoinDate = (isoString?: string) => {
     if (!isoString) return '—';
     try {
-      return new Intl.DateTimeFormat('vi-VN', {
+      return new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'vi-VN', {
         day: '2-digit',
         month: 'long',
         year: 'numeric',
@@ -198,14 +238,18 @@ export default function ProfilePage() {
     }
   };
 
-  const hasChanges =
+  const normalizedInputUsername = username.trim().replace(/^@+/, '').toLowerCase();
+  const hasChanges = Boolean(
     user &&
-    (name.trim() !== user.name || avatarColor !== (user.avatar_color || '#0D9488'));
+      (name.trim() !== user.name ||
+        normalizedInputUsername !== user.username ||
+        avatarColor !== (user.avatar_color || '#0D9488'))
+  );
 
   if (isAuthLoading || !user) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
-        <div className="w-5 h-5 border-2 border-[#0D9488] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-canvas flex items-center justify-center">
+        <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -218,27 +262,28 @@ export default function ProfilePage() {
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         subjects={subjects}
+        isMobileOpen={isMobileMenuOpen}
+        onCloseMobile={() => setIsMobileMenuOpen(false)}
       />
 
       <div className="dms-workspace">
         <Header
-          pageTitle="Hồ sơ cá nhân"
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          pageTitle={t('nav.profile')}
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
         {/* Floating Toast Notification */}
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
             <div
-              className={`flex items-center gap-2.5 px-4 py-3 rounded-lg border text-xs font-medium shadow-md bg-white ${
+              className={`flex items-center gap-2.5 px-4 py-3 rounded-lg border text-xs font-medium shadow-md bg-surface ${
                 toast.type === 'success'
-                  ? 'border-emerald-200 text-emerald-700'
-                  : 'border-red-200 text-red-600'
+                  ? 'border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  : 'border-red-300 dark:border-red-800 text-red-600 dark:text-red-400'
               }`}
             >
               {toast.type === 'success' ? (
-                <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+                <CheckCircle2 size={15} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
               ) : (
                 <AlertCircle size={15} className="shrink-0 text-red-500" />
               )}
@@ -246,7 +291,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 onClick={() => setToast(null)}
-                className="ml-2 text-neutral-400 hover:text-neutral-600 cursor-pointer"
+                className="ml-2 text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X size={13} />
               </button>
@@ -258,66 +303,66 @@ export default function ProfilePage() {
           <main className="dms-main-view">
             <div className="max-w-3xl mx-auto w-full py-2 space-y-6 pb-12 shrink-0">
               {/* Page Heading */}
-              <div className="flex items-start justify-between gap-4 border-b border-neutral-200/80 pb-5">
+              <div className="flex items-start justify-between gap-4 border-b border-border-subtle pb-5">
                 <div>
-                  <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
-                    Hồ sơ cá nhân
+                  <h1 className="text-xl font-semibold tracking-tight text-text-primary">
+                    {t('profile.pageTitle')}
                   </h1>
-                  <p className="text-xs text-neutral-500 mt-1">
-                    Quản lý thông tin hiển thị và theo dõi tổng quan hoạt động học tập của bạn.
+                  <p className="text-xs text-text-secondary mt-1">
+                    {t('profile.pageSubtitle')}
                   </p>
                 </div>
                 <Link
                   href="/settings"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-neutral-200 bg-white text-xs font-medium text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300 transition-colors shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default bg-surface text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors shrink-0"
                 >
                   <Settings size={14} />
-                  <span>Cài đặt</span>
+                  <span>{t('profile.settingsBtn')}</span>
                 </Link>
               </div>
 
               {/* Real Learning Statistics */}
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="bg-white border border-neutral-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between text-neutral-500 mb-2">
-                    <span className="text-xs font-medium">Môn học đã tạo</span>
-                    <BookOpen size={15} className="text-[#0D9488]" />
+                <div className="bg-surface border border-border-default rounded-lg p-4">
+                  <div className="flex items-center justify-between text-text-secondary mb-2">
+                    <span className="text-xs font-medium">{t('profile.statSubjects')}</span>
+                    <BookOpen size={15} className="text-primary" />
                   </div>
-                  <div className="text-2xl font-semibold tracking-tight text-neutral-900">
+                  <div className="text-2xl font-semibold tracking-tight text-text-primary">
                     {isLoadingStats ? '—' : stats?.total_subjects ?? 0}
                   </div>
-                  <p className="text-[11px] text-neutral-400 mt-1">Học phần đang quản lý</p>
+                  <p className="text-[11px] text-text-muted mt-1">{t('profile.statSubjectsDesc')}</p>
                 </div>
 
-                <div className="bg-white border border-neutral-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between text-neutral-500 mb-2">
-                    <span className="text-xs font-medium">Tài liệu đã tải lên</span>
-                    <FileText size={15} className="text-[#0D9488]" />
+                <div className="bg-surface border border-border-default rounded-lg p-4">
+                  <div className="flex items-center justify-between text-text-secondary mb-2">
+                    <span className="text-xs font-medium">{t('profile.statDocuments')}</span>
+                    <FileText size={15} className="text-primary" />
                   </div>
-                  <div className="text-2xl font-semibold tracking-tight text-neutral-900">
+                  <div className="text-2xl font-semibold tracking-tight text-text-primary">
                     {isLoadingStats ? '—' : stats?.total_documents ?? 0}
                   </div>
-                  <p className="text-[11px] text-neutral-400 mt-1">PDF, slide và giáo trình</p>
+                  <p className="text-[11px] text-text-muted mt-1">{t('profile.statDocumentsDesc')}</p>
                 </div>
 
-                <div className="bg-white border border-neutral-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between text-neutral-500 mb-2">
-                    <span className="text-xs font-medium">Quiz & Flashcard</span>
-                    <HelpCircle size={15} className="text-[#0D9488]" />
+                <div className="bg-surface border border-border-default rounded-lg p-4">
+                  <div className="flex items-center justify-between text-text-secondary mb-2">
+                    <span className="text-xs font-medium">{t('profile.statQuizFlashcard')}</span>
+                    <HelpCircle size={15} className="text-primary" />
                   </div>
-                  <div className="text-2xl font-semibold tracking-tight text-neutral-900">
+                  <div className="text-2xl font-semibold tracking-tight text-text-primary">
                     {isLoadingStats
                       ? '—'
                       : (stats?.total_quizzes ?? 0) + (stats?.total_flashcards ?? 0)}
                   </div>
-                  <p className="text-[11px] text-neutral-400 mt-1">Bộ câu hỏi ôn tập đã tạo</p>
+                  <p className="text-[11px] text-text-muted mt-1">{t('profile.statQuizFlashcardDesc')}</p>
                 </div>
               </section>
 
               {/* Profile Form Card */}
               <form
                 onSubmit={handleSaveProfile}
-                className="bg-white border border-neutral-200 rounded-lg divide-y divide-neutral-200/80"
+                className="bg-surface border border-border-default rounded-lg divide-y divide-border-subtle"
               >
                 {/* Avatar Section */}
                 <div className="p-6 space-y-5">
@@ -340,9 +385,11 @@ export default function ProfilePage() {
 
                     <div className="space-y-2.5 flex-1">
                       <div>
-                        <h2 className="text-sm font-semibold text-neutral-900">Ảnh đại diện</h2>
-                        <p className="text-xs text-neutral-500">
-                          Tải ảnh từ máy tính (JPG, PNG, WEBP, tối đa 5MB) hoặc chọn màu nền mặc định.
+                        <h2 className="text-sm font-semibold text-text-primary">
+                          {t('profile.avatarTitle')}
+                        </h2>
+                        <p className="text-xs text-text-secondary">
+                          {t('profile.avatarDesc')}
                         </p>
                       </div>
 
@@ -358,14 +405,18 @@ export default function ProfilePage() {
                           type="button"
                           disabled={isUploadingAvatar || isRemovingAvatar}
                           onClick={() => fileInputRef.current?.click()}
-                          className="h-8 px-3 rounded-md border border-neutral-200 bg-white hover:bg-neutral-50 hover:border-neutral-300 text-xs font-medium text-neutral-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          className="h-8 px-3 rounded-md border border-border-default bg-canvas hover:bg-surface-hover text-xs font-medium text-text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                         >
                           {isUploadingAvatar ? (
-                            <div className="w-3.5 h-3.5 border-2 border-neutral-400 border-t-transparent rounded-full animate-spin" />
+                            <div className="w-3.5 h-3.5 border-2 border-text-muted border-t-transparent rounded-full animate-spin" />
                           ) : (
                             <Upload size={13} />
                           )}
-                          <span>{isUploadingAvatar ? 'Đang tải ảnh...' : 'Chọn ảnh từ máy'}</span>
+                          <span>
+                            {isUploadingAvatar
+                              ? t('profile.uploadingImageBtn')
+                              : t('profile.chooseImageBtn')}
+                          </span>
                         </button>
 
                         {resolvedAvatar && (
@@ -373,10 +424,14 @@ export default function ProfilePage() {
                             type="button"
                             disabled={isUploadingAvatar || isRemovingAvatar}
                             onClick={handleRemoveAvatar}
-                            className="h-8 px-3 rounded-md border border-neutral-200 bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-600 text-xs font-medium text-neutral-600 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                            className="h-8 px-3 rounded-md border border-border-default bg-canvas hover:bg-red-50 dark:hover:bg-red-950/30 hover:border-red-300 dark:hover:border-red-800 hover:text-red-600 dark:hover:text-red-400 text-xs font-medium text-text-secondary inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                           >
                             <Trash2 size={13} />
-                            <span>{isRemovingAvatar ? 'Đang xóa...' : 'Xóa ảnh'}</span>
+                            <span>
+                              {isRemovingAvatar
+                                ? t('profile.removingImageBtn')
+                                : t('profile.removeImageBtn')}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -385,8 +440,8 @@ export default function ProfilePage() {
 
                   {/* Avatar Background Color Picker */}
                   <div className="pt-1">
-                    <label className="block text-xs font-medium text-neutral-700 mb-2">
-                      Màu nền mặc định (khi chưa dùng ảnh)
+                    <label className="block text-xs font-medium text-text-secondary mb-2">
+                      {t('profile.avatarColorLabel')}
                     </label>
                     <div className="flex items-center gap-2 flex-wrap">
                       {AVATAR_COLORS.map((color) => {
@@ -398,7 +453,9 @@ export default function ProfilePage() {
                             onClick={() => setAvatarColor(color)}
                             title={color}
                             className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-transform ${
-                              isSelected ? 'ring-2 ring-offset-2 ring-neutral-900 scale-105' : 'hover:scale-105'
+                              isSelected
+                                ? 'ring-2 ring-offset-2 ring-offset-surface ring-text-primary scale-105'
+                                : 'hover:scale-105'
                             }`}
                             style={{ backgroundColor: color }}
                           >
@@ -412,28 +469,98 @@ export default function ProfilePage() {
 
                 {/* Basic Information Section */}
                 <div className="p-6 space-y-4">
+                  {/* Display Name */}
                   <div>
-                    <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                      Họ và tên hiển thị
+                    <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                      {t('profile.fullNameLabel')}
                     </label>
                     <input
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Nhập họ và tên của bạn"
+                      placeholder={t('profile.fullNamePlaceholder')}
                       maxLength={120}
-                      className="h-10 w-full px-3 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
+                      className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
                     />
                   </div>
 
+                  {/* Shareable Username with fixed @ prefix & Copy button */}
+                  <div>
+                    <label
+                      htmlFor="profile-username-input"
+                      className="block text-xs font-medium text-text-secondary mb-1.5"
+                    >
+                      {t('profile.usernameLabel')}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <div
+                        className={`flex-1 flex items-center h-10 rounded-md border bg-canvas overflow-hidden transition-colors focus-within:ring-1 ${
+                          usernameError
+                            ? 'border-red-400 focus-within:border-red-500 focus-within:ring-red-500'
+                            : 'border-border-default focus-within:border-primary focus-within:ring-primary'
+                        }`}
+                      >
+                        <span className="h-full px-3 flex items-center justify-center text-sm font-mono text-text-muted bg-surface border-r border-border-subtle select-none">
+                          @
+                        </span>
+                        <input
+                          id="profile-username-input"
+                          type="text"
+                          value={username}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/^@+/, '').toLowerCase();
+                            setUsername(val);
+                            if (usernameError) setUsernameError(null);
+                          }}
+                          placeholder={t('profile.usernamePlaceholder')}
+                          maxLength={24}
+                          autoComplete="off"
+                          spellCheck={false}
+                          className="flex-1 h-full px-3 text-sm font-mono text-text-primary bg-transparent placeholder:text-text-muted focus:outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyUsername()}
+                        title={t('share.copyUsernameBtn')}
+                        className="h-10 px-3 rounded-md border border-border-default bg-canvas hover:bg-surface-hover text-xs font-medium text-text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                      >
+                        {copiedUsername ? (
+                          <>
+                            <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
+                            <span>{t('profile.copiedUsernameBtn')}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={14} className="text-text-muted" />
+                            <span>{t('profile.copyUsernameBtn')}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {usernameError ? (
+                      <p className="mt-1.5 text-xs text-red-600 dark:text-red-400 flex items-center gap-1">
+                        <AlertCircle size={12} className="shrink-0" />
+                        <span>{usernameError}</span>
+                      </p>
+                    ) : (
+                      <p className="mt-1.5 text-[11px] text-text-muted">
+                        {t('profile.usernameRule')}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Email (Read-only) */}
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-medium text-neutral-700">
-                        Địa chỉ Email
+                      <label className="block text-xs font-medium text-text-secondary">
+                        {t('profile.emailLabel')}
                       </label>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                         <CheckCircle2 size={11} />
-                        Đã xác thực
+                        {t('profile.emailVerified')}
                       </span>
                     </div>
                     <input
@@ -441,15 +568,15 @@ export default function ProfilePage() {
                       value={user.email}
                       readOnly
                       disabled
-                      className="h-10 w-full px-3 text-sm text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-md cursor-not-allowed"
+                      className="h-10 w-full px-3 text-sm text-text-muted bg-canvas/60 border border-border-subtle rounded-md cursor-not-allowed"
                     />
                   </div>
 
-                  <div className="pt-1 flex items-center gap-2 text-xs text-neutral-500">
-                    <Calendar size={14} className="text-neutral-400" />
+                  <div className="pt-1 flex items-center gap-2 text-xs text-text-muted">
+                    <Calendar size={14} />
                     <span>
-                      Tham gia DocuNest từ{' '}
-                      <strong className="font-medium text-neutral-700">
+                      {t('profile.joinedSince')}{' '}
+                      <strong className="font-medium text-text-secondary">
                         {formatJoinDate(user.created_at)}
                       </strong>
                     </span>
@@ -457,19 +584,19 @@ export default function ProfilePage() {
                 </div>
 
                 {/* Footer Actions */}
-                <div className="px-6 py-4 bg-neutral-50/60 flex items-center justify-between gap-3 rounded-b-lg">
-                  <p className="text-[11px] text-neutral-500">
-                    Thay đổi sẽ được áp dụng ngay trên toàn hệ thống.
+                <div className="px-6 py-4 bg-canvas/40 flex items-center justify-between gap-3 rounded-b-lg">
+                  <p className="text-[11px] text-text-muted">
+                    {t('profile.footerHint')}
                   </p>
                   <button
                     type="submit"
                     disabled={isSaving || !hasChanges}
-                    className="h-9 px-4 rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="h-9 px-4 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {isSaving && (
                       <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                     )}
-                    <span>{isSaving ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
+                    <span>{isSaving ? t('profile.savingBtn') : t('profile.saveBtn')}</span>
                   </button>
                 </div>
               </form>

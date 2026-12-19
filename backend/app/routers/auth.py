@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 import httpx
 import jwt
 from jwt.exceptions import InvalidTokenError
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.core.username import generate_unique_username
 from app.models.password_reset import PasswordResetCode
 from app.models.user import User
 from app.routers.dependencies import get_current_user
@@ -76,22 +77,31 @@ def register(
     data: UserRegister,
     db: Session = Depends(get_db),
 ) -> User:
-    name = data.name.strip()
+    name = (data.name or "").strip()
     if not name:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Tên không được để trống",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Họ và tên không được để trống.",
         )
 
     email = str(data.email).lower().strip()
-    if db.scalar(select(User.id).where(User.email == email)) is not None:
+    username = data.username.strip().lower()
+
+    if db.scalar(select(User.id).where(func.lower(User.email) == email)) is not None:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email đã được sử dụng",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email này đã được đăng ký. Vui lòng sử dụng email khác.",
+        )
+
+    if db.scalar(select(User.id).where(func.lower(User.username) == username)) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Username @{username} đã có người sử dụng. Vui lòng chọn username khác.",
         )
 
     user = User(
         name=name,
+        username=username,
         email=email,
         password_hash=hash_password(data.password),
     )
@@ -101,8 +111,8 @@ def register(
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email đã được sử dụng",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email hoặc username đã được sử dụng.",
         ) from exc
     db.refresh(user)
     return user
@@ -113,13 +123,25 @@ def login(
     data: UserLogin,
     db: Session = Depends(get_db),
 ) -> TokenResponse:
-    email = str(data.email).lower().strip()
-    user = db.scalar(select(User).where(User.email == email))
+    login_id = (data.identifier or "").strip().lower()
+    user = db.scalar(
+        select(User).where(
+            or_(
+                func.lower(User.email) == login_id,
+                func.lower(User.username) == login_id,
+            )
+        )
+    )
     if user is None or not verify_password(data.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email hoặc mật khẩu không chính xác",
+            detail="Email/username hoặc mật khẩu không chính xác",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.",
         )
     return TokenResponse(access_token=create_access_token(user.id))
 
@@ -362,6 +384,7 @@ async def google_callback(
     if user is None:
         user = User(
             name=display_name,
+            username=generate_unique_username(db, email),
             email=email,
             password_hash=hash_password(secrets.token_urlsafe(32)),
             avatar_url=picture_url,
@@ -374,6 +397,12 @@ async def google_callback(
         db.add(user)
         db.commit()
         db.refresh(user)
+
+    if not user.is_active:
+        return RedirectResponse(
+            url=f"{frontend_base}/login?error=account_locked",
+            status_code=status.HTTP_302_FOUND,
+        )
 
     access_token = create_access_token(user.id)
     callback_query = urlencode({"token": access_token})

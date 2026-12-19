@@ -1,6 +1,11 @@
 import type {
   User,
+  UserRole,
   UserStats,
+  UserSearchItem,
+  AdminStats,
+  AdminUserItem,
+  AdminDocumentItem,
   UpdateUserDTO,
   ChangePasswordDTO,
   AuthToken,
@@ -10,12 +15,25 @@ import type {
   Document,
   DocumentFileType,
   DocumentAIStatus,
+  SharePermission,
+  ShareStatus,
+  DocumentAccessRole,
+  ShareUserInfo,
+  DocumentShareItem,
+  SharedDocumentItem,
+  SharedByMeItem,
   Summary,
   QuizQuestion,
   QuizDifficulty,
   Flashcard,
   ChatMessage,
   Citation,
+  StudyStats,
+  StudySessionSaveResult,
+  StudyCalendarData,
+  Note,
+  CreateNoteDTO,
+  UpdateNoteDTO,
 } from '@/types';
 
 const API_BASE_URL =
@@ -156,9 +174,14 @@ export function normalizeSubject(sub: Subject): Subject {
 // -------------------------------------------------------------
 export const authApi = {
   /**
-   * Đăng ký tài khoản mới
+   * Đăng ký tài khoản mới (gồm Họ tên, Username, Email và Mật khẩu)
    */
-  async register(data: { name: string; email: string; password: string }): Promise<User> {
+  async register(data: {
+    name: string;
+    username: string;
+    email: string;
+    password: string;
+  }): Promise<User> {
     return apiFetch<User>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -166,9 +189,9 @@ export const authApi = {
   },
 
   /**
-   * Đăng nhập lấy access_token
+   * Đăng nhập bằng Email hoặc Username lấy access_token
    */
-  async login(data: { email: string; password: string }): Promise<AuthToken> {
+  async login(data: { identifier: string; password: string }): Promise<AuthToken> {
     return apiFetch<AuthToken>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -290,6 +313,18 @@ export const subjectsApi = {
 // -------------------------------------------------------------
 export const usersApi = {
   /**
+   * Tìm kiếm người dùng đang hoạt động theo username hoặc tên (autocomplete chia sẻ)
+   */
+  async search(query: string): Promise<UserSearchItem[]> {
+    const trimmed = query.trim().replace(/^@+/, '').trim();
+    if (!trimmed) return [];
+    return apiFetch<UserSearchItem[]>(
+      `/api/users/search?q=${encodeURIComponent(trimmed)}`,
+      { method: 'GET' }
+    );
+  },
+
+  /**
    * Lấy thống kê học tập thực tế từ database
    */
   async getStats(): Promise<UserStats> {
@@ -351,6 +386,75 @@ export const usersApi = {
 };
 
 // -------------------------------------------------------------
+// Admin RBAC API Endpoints (Requires role === 'admin')
+// -------------------------------------------------------------
+export const adminApi = {
+  async getStats(): Promise<AdminStats> {
+    return apiFetch<AdminStats>('/api/admin/stats', { method: 'GET' });
+  },
+
+  async listUsers(params?: {
+    search?: string;
+    role?: UserRole | 'all';
+    isActive?: 'all' | 'active' | 'locked';
+  }): Promise<AdminUserItem[]> {
+    const qs = new URLSearchParams();
+    if (params?.search && params.search.trim()) {
+      qs.set('search', params.search.trim());
+    }
+    if (params?.role && params.role !== 'all') {
+      qs.set('role', params.role);
+    }
+    if (params?.isActive === 'active') {
+      qs.set('is_active', 'true');
+    } else if (params?.isActive === 'locked') {
+      qs.set('is_active', 'false');
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<AdminUserItem[]>(`/api/admin/users${suffix}`, {
+      method: 'GET',
+    });
+  },
+
+  async updateUserStatus(userId: string, isActive: boolean): Promise<AdminUserItem> {
+    return apiFetch<AdminUserItem>(`/api/admin/users/${userId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: isActive }),
+    });
+  },
+
+  async updateUserRole(userId: string, role: UserRole): Promise<AdminUserItem> {
+    return apiFetch<AdminUserItem>(`/api/admin/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  },
+
+  async listDocuments(params?: {
+    search?: string;
+    fileType?: string;
+  }): Promise<AdminDocumentItem[]> {
+    const qs = new URLSearchParams();
+    if (params?.search && params.search.trim()) {
+      qs.set('search', params.search.trim());
+    }
+    if (params?.fileType && params.fileType !== 'all') {
+      qs.set('file_type', params.fileType);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<AdminDocumentItem[]>(`/api/admin/documents${suffix}`, {
+      method: 'GET',
+    });
+  },
+
+  async deleteDocument(documentId: string): Promise<void> {
+    await apiFetch<void>(`/api/admin/documents/${documentId}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+// -------------------------------------------------------------
 // Documents API Endpoints
 // -------------------------------------------------------------
 interface BackendDocument {
@@ -369,8 +473,31 @@ interface BackendDocument {
   page_count?: number | null;
   word_count?: number | null;
   extracted_text?: string | null;
+  access_role?: DocumentAccessRole;
+  share_id?: string | null;
+  owner?: ShareUserInfo | null;
   created_at: string;
   updated_at: string;
+}
+
+interface BackendSharedDocumentItem {
+  share_id: string;
+  permission: SharePermission;
+  status: ShareStatus;
+  shared_at: string;
+  owner: ShareUserInfo;
+  subject_title?: string | null;
+  document: BackendDocument;
+}
+
+interface BackendSharedByMeItem {
+  share_id: string;
+  permission: SharePermission;
+  status: ShareStatus;
+  shared_at: string;
+  recipient: ShareUserInfo;
+  subject_title?: string | null;
+  document: BackendDocument;
 }
 
 export function normalizeDocument(raw: BackendDocument): Document {
@@ -428,17 +555,27 @@ export const documentsApi = {
   },
 
   /**
-   * Lấy chi tiết tài liệu bao gồm văn bản đã trích xuất
+   * Lấy chi tiết tài liệu bao gồm văn bản đã trích xuất và quyền truy cập
    */
   async getById(
     documentId: string
-  ): Promise<Document & { extractedText?: string | null }> {
+  ): Promise<
+    Document & {
+      extractedText?: string | null;
+      accessRole: DocumentAccessRole;
+      shareId?: string | null;
+      owner?: ShareUserInfo | null;
+    }
+  > {
     const raw = await apiFetch<BackendDocument>(`/documents/${documentId}`, {
       method: 'GET',
     });
     return {
       ...normalizeDocument(raw),
       extractedText: raw.extracted_text ?? null,
+      accessRole: raw.access_role ?? 'owner',
+      shareId: raw.share_id ?? null,
+      owner: raw.owner ?? null,
     };
   },
 
@@ -463,6 +600,126 @@ export const documentsApi = {
   async delete(documentId: string): Promise<void> {
     await apiFetch<void>(`/documents/${documentId}`, {
       method: 'DELETE',
+    });
+  },
+
+  /**
+   * Chia sẻ tài liệu cho người dùng khác qua username
+   */
+  async share(
+    documentId: string,
+    username: string,
+    permission: SharePermission
+  ): Promise<DocumentShareItem> {
+    return apiFetch<DocumentShareItem>(`/api/documents/${documentId}/share`, {
+      method: 'POST',
+      body: JSON.stringify({ username, permission }),
+    });
+  },
+
+  /**
+   * Lấy danh sách người đang được chia sẻ tài liệu (chủ sở hữu)
+   */
+  async listShares(documentId: string): Promise<DocumentShareItem[]> {
+    return apiFetch<DocumentShareItem[]>(`/api/documents/${documentId}/shares`, {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * Đổi quyền của một bản ghi chia sẻ (viewer <-> learner)
+   */
+  async updateShare(
+    documentId: string,
+    shareId: string,
+    permission: SharePermission
+  ): Promise<DocumentShareItem> {
+    return apiFetch<DocumentShareItem>(
+      `/api/documents/${documentId}/shares/${shareId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ permission }),
+      }
+    );
+  },
+
+  /**
+   * Thu hồi quyền truy cập hoặc người nhận tự rời khỏi tài liệu được chia sẻ
+   */
+  async deleteShare(documentId: string, shareId: string): Promise<void> {
+    await apiFetch<void>(`/api/documents/${documentId}/shares/${shareId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  /**
+   * Lấy danh sách tài liệu người khác đã chia sẻ với mình
+   */
+  async listSharedWithMe(statusFilter?: ShareStatus): Promise<SharedDocumentItem[]> {
+    const query = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
+    const list = await apiFetch<BackendSharedDocumentItem[]>(
+      `/api/documents/shared-with-me${query}`,
+      { method: 'GET' }
+    );
+    return Array.isArray(list)
+      ? list.map((item) => ({
+          share_id: item.share_id,
+          permission: item.permission,
+          status: item.status ?? 'accepted',
+          shared_at: item.shared_at,
+          owner: item.owner,
+          subject_title: item.subject_title ?? null,
+          document: normalizeDocument(item.document),
+        }))
+      : [];
+  },
+
+  /**
+   * Lấy danh sách tài liệu mà người dùng hiện tại đã chia sẻ cho người khác
+   */
+  async listSharedByMe(): Promise<SharedByMeItem[]> {
+    const list = await apiFetch<BackendSharedByMeItem[]>(
+      '/api/documents/shared-by-me',
+      { method: 'GET' }
+    );
+    return Array.isArray(list)
+      ? list.map((item) => ({
+          share_id: item.share_id,
+          permission: item.permission,
+          status: item.status ?? 'pending',
+          shared_at: item.shared_at,
+          recipient: item.recipient,
+          subject_title: item.subject_title ?? null,
+          document: normalizeDocument(item.document),
+        }))
+      : [];
+  },
+
+  /**
+   * Người nhận chấp nhận lời mời chia sẻ tài liệu
+   */
+  async acceptShare(shareId: string): Promise<SharedDocumentItem> {
+    const item = await apiFetch<BackendSharedDocumentItem>(
+      `/api/documents/shares/${shareId}/accept`,
+      { method: 'POST' }
+    );
+    return {
+      share_id: item.share_id,
+      permission: item.permission,
+      status: item.status ?? 'accepted',
+      shared_at: item.shared_at,
+      owner: item.owner,
+      subject_title: item.subject_title ?? null,
+      document: normalizeDocument(item.document),
+    };
+  },
+
+  /**
+   * Người nhận từ chối lời mời chia sẻ tài liệu
+   */
+  async declineShare(shareId: string): Promise<void> {
+    await apiFetch<void>(`/api/documents/shares/${shareId}/decline`, {
+      method: 'POST',
     });
   },
 };
@@ -875,5 +1132,126 @@ export const aiApi = {
         tags: q.tags || [],
       })),
     };
+  },
+};
+
+// -------------------------------------------------------------
+// Study Space & Daily Streak API Endpoints
+// -------------------------------------------------------------
+export const studyApi = {
+  async getStats(): Promise<StudyStats> {
+    return apiFetch<StudyStats>('/api/study/stats', {
+      method: 'GET',
+    });
+  },
+
+  async getCalendar(year?: number, month?: number): Promise<StudyCalendarData> {
+    const qs = new URLSearchParams();
+    if (year) qs.set('year', String(year));
+    if (month) qs.set('month', String(month));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<StudyCalendarData>(`/api/study/calendar${suffix}`, {
+      method: 'GET',
+    });
+  },
+
+  async recordSession(payload: {
+    durationSeconds: number;
+    goal?: string | null;
+    completedGoals?: string[];
+    documentIds?: string[];
+  }): Promise<StudySessionSaveResult> {
+    return apiFetch<StudySessionSaveResult>('/api/study/sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        duration_seconds: Math.max(0, Math.round(payload.durationSeconds)),
+        goal: payload.goal || null,
+        completed_goals: payload.completedGoals || [],
+        document_ids: payload.documentIds || [],
+      }),
+    });
+  },
+};
+
+// -------------------------------------------------------------
+// Notes API Endpoints
+// -------------------------------------------------------------
+interface BackendNote {
+  id: string;
+  user_id: string;
+  document_id?: string | null;
+  document_title?: string | null;
+  subject_id?: string | null;
+  subject_title?: string | null;
+  subject_color?: string | null;
+  title: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}
+
+function normalizeNote(raw: BackendNote): Note {
+  return {
+    id: raw.id,
+    userId: raw.user_id,
+    documentId: raw.document_id ?? null,
+    documentTitle: raw.document_title ?? null,
+    subjectId: raw.subject_id ?? null,
+    subjectTitle: raw.subject_title ?? null,
+    subjectColor: raw.subject_color ?? null,
+    title: raw.title ?? '',
+    content: raw.content ?? '',
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+  };
+}
+
+export const notesApi = {
+  async list(params?: {
+    documentId?: string;
+    subjectId?: string;
+    q?: string;
+  }): Promise<Note[]> {
+    const qs = new URLSearchParams();
+    if (params?.documentId) qs.set('document_id', params.documentId);
+    if (params?.subjectId && params.subjectId !== 'all') {
+      qs.set('subject_id', params.subjectId);
+    }
+    if (params?.q && params.q.trim()) qs.set('q', params.q.trim());
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const list = await apiFetch<BackendNote[]>(`/api/notes${suffix}`, {
+      method: 'GET',
+    });
+    return Array.isArray(list) ? list.map(normalizeNote) : [];
+  },
+
+  async create(payload: CreateNoteDTO): Promise<Note> {
+    const raw = await apiFetch<BackendNote>('/api/notes', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: payload.title ?? null,
+        content: payload.content ?? '',
+        document_id: payload.documentId ?? null,
+        upsert_by_document: Boolean(payload.upsertByDocument),
+      }),
+    });
+    return normalizeNote(raw);
+  },
+
+  async update(noteId: string, payload: UpdateNoteDTO): Promise<Note> {
+    const body: Record<string, string | null> = {};
+    if (payload.title !== undefined) body.title = payload.title;
+    if (payload.content !== undefined) body.content = payload.content;
+    const raw = await apiFetch<BackendNote>(`/api/notes/${noteId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+    return normalizeNote(raw);
+  },
+
+  async delete(noteId: string): Promise<void> {
+    await apiFetch<void>(`/api/notes/${noteId}`, {
+      method: 'DELETE',
+    });
   },
 };
