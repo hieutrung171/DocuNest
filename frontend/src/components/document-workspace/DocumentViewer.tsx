@@ -1,49 +1,68 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ViewerToolbar } from './ViewerToolbar';
+'use client';
+
+import React, { useState, useRef } from 'react';
 import { FloatingSelectionMenu } from './FloatingSelectionMenu';
-import { FileText, Bookmark, ChevronRight } from 'lucide-react';
+import { RichText } from '@/components/common/RichText';
+import { FileText, Download, Eye, AlignLeft, ScanText, Clock, Sparkles } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { Document } from '@/types';
 
 interface DocumentViewerProps {
   document: Document;
+  extractedText?: string | null;
   targetPage?: number;
+  isOcrLoading?: boolean;
+  isReadOnlyViewer?: boolean;
+  hidePdfToolbar?: boolean;
+  compactToolbar?: boolean;
+  hideFilename?: boolean;
+  hideToolbar?: boolean;
+  controlledViewMode?: 'file' | 'text';
+  disableSelectionMenu?: boolean;
+  onRunOcr?: () => void;
   onAskAIFromSelection: (text: string) => void;
   onCreateFlashcardFromSelection: (text: string) => void;
 }
 
 export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   document,
+  extractedText,
   targetPage,
+  isOcrLoading = false,
+  isReadOnlyViewer = false,
+  hidePdfToolbar = false,
+  compactToolbar = false,
+  hideFilename = false,
+  hideToolbar = false,
+  controlledViewMode,
+  disableSelectionMenu = false,
+  onRunOcr,
   onAskAIFromSelection,
   onCreateFlashcardFromSelection,
 }) => {
-  const [currentPage, setCurrentPage] = useState(1);
-  const [zoom, setZoom] = useState(100);
-  const [isTocOpen, setIsTocOpen] = useState(false);
+  const { lang } = useLanguage();
+  const isPdf = document.fileType === 'pdf' && Boolean(document.fileUrl);
+  const [internalViewMode, setInternalViewMode] = useState<'file' | 'text'>(isPdf ? 'file' : 'text');
+  const viewMode = controlledViewMode ?? internalViewMode;
+  const setViewMode = setInternalViewMode;
   const [selectionPosition, setSelectionPosition] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const contentAreaRef = useRef<HTMLDivElement>(null);
 
-  const totalPages = document.metadata?.pageCount || 42;
+  const isExtracting = isOcrLoading || document.aiStatus === 'extracting';
+  const pageCount = document.metadata?.pageCount ?? 0;
+  const wordCount = document.metadata?.wordCount ?? 0;
+  const isLikelyScanned =
+    isPdf &&
+    (!extractedText ||
+      (pageCount > 0 ? wordCount / pageCount < 25 : wordCount < 30));
 
-  // React to jump to page from Citation badge
-  useEffect(() => {
-    if (targetPage && targetPage >= 1 && targetPage <= totalPages) {
-      setCurrentPage(targetPage);
-      // Scroll page into view with highlight effect
-      const pageEl = window.document.getElementById(`doc-page-${targetPage}`);
-      if (pageEl) {
-        pageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        pageEl.classList.add('ring-4', 'ring-primary-400');
-        setTimeout(() => {
-          pageEl.classList.remove('ring-4', 'ring-primary-400');
-        }, 1800);
-      }
-    }
-  }, [targetPage, totalPages]);
-
-  // Handle text selection for floating menu
   const handleMouseUp = () => {
+    if (isReadOnlyViewer || disableSelectionMenu) {
+      setSelectionPosition(null);
+      setSelectedText('');
+      return;
+    }
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.toString().trim()) {
       setSelectionPosition(null);
@@ -63,158 +82,235 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
     }
   };
 
-  const tableOfContents = document.metadata?.tableOfContents || [
-    { title: '1. Khái niệm và Bài toán Sắp xếp', page: 1, level: 1 },
-    { title: '2. Thuật toán QuickSort (Sắp xếp nhanh)', page: 4, level: 1 },
-    { title: '2.1. Phân hoạch Hoare và Lomuto', page: 6, level: 2 },
-    { title: '2.2. Phân tích độ phức tạp thời gian O(n log n)', page: 9, level: 2 },
-    { title: '3. Thuật toán MergeSort (Trộn)', page: 14, level: 1 },
-    { title: '4. Thuật toán Tìm kiếm Nhị phân (Binary Search)', page: 24, level: 1 },
-    { title: '5. So sánh hiệu năng thực nghiệm', page: 35, level: 1 },
-  ];
-
   return (
     <div className="relative w-full h-full flex flex-col bg-canvas overflow-hidden">
-      {/* 1. Top Viewer Toolbar */}
-      <ViewerToolbar
-        currentPage={currentPage}
-        totalPages={totalPages}
-        zoom={zoom}
-        isTocOpen={isTocOpen}
-        onPageChange={setCurrentPage}
-        onZoomChange={setZoom}
-        onToggleToc={() => setIsTocOpen(!isTocOpen)}
-      />
+      {/* Compact Viewer Toolbar */}
+      {!hideToolbar && (
+      <div
+        className={`${
+          compactToolbar ? 'h-11 gap-2' : 'h-11'
+        } px-4 bg-surface border-b border-border-default flex items-center justify-between gap-3 shrink-0 text-xs`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {hideFilename ? (
+            (() => {
+              const metaParts: string[] = [];
+              if (document.metadata?.pageCount) {
+                metaParts.push(
+                  `${document.metadata.pageCount} ${lang === 'en' ? 'pages' : 'trang'}`
+                );
+              }
+              if (document.metadata?.wordCount !== undefined) {
+                metaParts.push(
+                  `${document.metadata.wordCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')} ${lang === 'en' ? 'words' : 'từ'}`
+                );
+              }
+              return metaParts.length > 0 ? (
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums truncate">
+                  {metaParts.join(' · ')}
+                </span>
+              ) : null;
+            })()
+          ) : (
+            <>
+              <FileText size={14} className="text-zinc-400 shrink-0" />
+              <span className="font-medium text-text-primary truncate">{document.originalName}</span>
+              {document.metadata?.pageCount && (
+                <span className="text-[11px] text-text-muted shrink-0">
+                  • {document.metadata.pageCount} {lang === 'en' ? 'pages' : 'trang'}
+                </span>
+              )}
+              {document.metadata?.wordCount !== undefined && (
+                <span className="text-[11px] text-text-muted shrink-0 hidden sm:inline">
+                  • {document.metadata.wordCount.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')}{' '}
+                  {lang === 'en' ? 'words' : 'từ'}
+                </span>
+              )}
+            </>
+          )}
+        </div>
 
-      {/* 2. Main Content + Collapsible TOC Area */}
-      <div className="flex-1 flex overflow-hidden relative">
-        {/* Table of Contents Drawer */}
-        {isTocOpen && (
-          <aside className="w-64 h-full bg-surface border-r border-border-default overflow-y-auto p-3 text-xs z-20 shrink-0 animate-in slide-in-from-left duration-fast shadow-md">
-            <div className="font-bold uppercase tracking-wider text-text-muted mb-2.5 px-2 flex items-center gap-1.5">
-              <Bookmark size={14} className="text-primary" />
-              <span>Mục lục tài liệu</span>
-            </div>
-            <div className="space-y-1">
-              {tableOfContents.map((item, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => {
-                    setCurrentPage(item.page);
-                    setIsTocOpen(false);
-                  }}
-                  className={`w-full text-left py-1.5 px-2 rounded-md hover:bg-canvas cursor-pointer flex items-center justify-between transition-colors ${
-                    item.level === 2 ? 'pl-5 text-text-secondary text-[11px]' : 'font-medium text-text-primary'
-                  } ${currentPage === item.page ? 'bg-primary-subtle text-primary font-semibold' : ''}`}
-                >
-                  <span className="truncate">{item.title}</span>
-                  <span className="font-mono text-text-muted text-[10px] shrink-0 ml-1">
-                    {item.page}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </aside>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {isPdf && onRunOcr && (
+            <button
+              type="button"
+              disabled={isExtracting}
+              onClick={() => {
+                setViewMode('text');
+                onRunOcr();
+              }}
+              className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                isLikelyScanned
+                  ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
+                  : 'border-border-default bg-surface hover:bg-canvas text-text-secondary hover:text-primary'
+              }`}
+              title={lang === 'en' ? 'Extract text and formulas' : 'Đọc chữ và công thức'}
+            >
+              {isExtracting ? (
+                <Clock size={12} className="animate-spin" />
+              ) : (
+                <ScanText size={12} />
+              )}
+              <span className="hidden sm:inline">
+                {isExtracting ? (lang === 'en' ? 'Scanning…' : 'Đang quét…') : 'OCR'}
+              </span>
+            </button>
+          )}
 
-        {/* Scrollable Document Render Area */}
+          {isPdf && (
+            <div className="inline-flex rounded-md border border-border-default bg-canvas p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('file')}
+                className={`px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  viewMode === 'file'
+                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 shadow-xs'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                <Eye size={12} />
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('text')}
+                className={`px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  viewMode === 'text'
+                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 shadow-xs'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                <AlignLeft size={12} />
+                <span>{lang === 'en' ? 'Text' : 'Văn bản'}</span>
+              </button>
+            </div>
+          )}
+
+          {document.fileUrl && !isReadOnlyViewer && (
+            <a
+              href={document.fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              download={document.originalName}
+              aria-label={lang === 'en' ? 'Download' : 'Tải xuống'}
+              className="px-2.5 py-1 rounded-md border border-border-default bg-surface hover:bg-canvas text-[11px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors"
+            >
+              <Download size={12} />
+              <span className="hidden sm:inline">{lang === 'en' ? 'Download' : 'Tải xuống'}</span>
+            </a>
+          )}
+        </div>
+      </div>
+      )}
+
+      {/* Main Content Area */}
+      {viewMode === 'file' && isPdf ? (
+        <div className="flex-1 w-full h-full bg-neutral-100 dark:bg-zinc-950">
+          <iframe
+            key={`${targetPage ? `pdf-page-${targetPage}` : 'pdf-default'}-${isReadOnlyViewer || hidePdfToolbar ? 'notb' : 'tb'}`}
+            src={(() => {
+              const hashParts: string[] = [];
+              if (targetPage) hashParts.push(`page=${targetPage}`);
+              if (isReadOnlyViewer || hidePdfToolbar) {
+                hashParts.push('toolbar=0', 'navpanes=0');
+              }
+              return hashParts.length > 0
+                ? `${document.fileUrl}#${hashParts.join('&')}`
+                : document.fileUrl;
+            })()}
+            title={document.title}
+            className="w-full h-full border-0"
+          />
+        </div>
+      ) : (
         <div
           ref={contentAreaRef}
           onMouseUp={handleMouseUp}
           className="flex-1 h-full overflow-y-auto p-4 md:p-8 flex flex-col items-center select-text"
         >
-          {/* Simulated Document Page Container */}
-          <div
-            id={`doc-page-${currentPage}`}
-            style={{
-              transform: `scale(${zoom / 100})`,
-              transformOrigin: 'top center',
-              transition: 'transform 150ms ease, box-shadow 300ms ease',
-            }}
-            className="w-full max-w-[760px] bg-surface rounded-xl border border-border-default shadow-lg p-8 md:p-12 mb-8 min-h-[960px] text-text-primary leading-relaxed"
-          >
-            {/* Page Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-border-subtle mb-6 text-xs text-text-muted">
-              <div className="flex items-center gap-1.5 font-medium">
-                <FileText size={15} className="text-primary" />
-                <span>{document.title}</span>
-              </div>
-              <span className="font-mono font-semibold">Trang {currentPage} / {totalPages}</span>
-            </div>
-
-            {/* Simulated Page Content (Dynamically adapts to currentPage) */}
-            <article className="space-y-5 text-sm">
-              <h2 className="text-xl font-bold text-text-primary tracking-tight">
-                Chương 2: Thuật toán Sắp xếp Nhanh (Quicksort Algorithm)
+          <div className="w-full max-w-4xl bg-surface rounded-xl border border-border-default p-6 md:p-10 mb-8 text-text-primary leading-relaxed space-y-5">
+            <div className="pb-4 border-b border-border-subtle">
+              <h2 className="text-lg font-semibold text-text-primary tracking-tight">
+                {document.title}
               </h2>
-
-              <p className="text-text-secondary leading-relaxed">
-                <strong>Quicksort</strong> là một thuật toán sắp xếp dựa trên mô hình thiết kế{' '}
-                <mark className="bg-amber-100 dark:bg-amber-950/60 px-1 py-0.5 rounded text-amber-950 dark:text-amber-200">
-                  Chia để trị (Divide and Conquer)
-                </mark>. Trong thuật toán này, một phần tử trong mảng được chọn làm <em>phần tử chốt (pivot)</em>. Mảng ban đầu sau đó được phân hoạch thành hai mảng con sao cho tất cả các phần tử nhỏ hơn chốt nằm ở phía trước, và các phần tử lớn hơn chốt nằm ở phía sau.
-              </p>
-
-              <div className="p-4 rounded-xl bg-canvas border border-border-default space-y-2">
-                <div className="text-xs font-bold text-primary uppercase tracking-wider">
-                  Đặc tính kỹ thuật & Độ phức tạp
-                </div>
-                <ul className="list-disc pl-5 text-xs text-text-secondary space-y-1.5">
-                  <li><strong>Trường hợp tốt nhất (Best Case):</strong> O(n log n) khi chốt chia đôi mảng đều đặn.</li>
-                  <li><strong>Trường hợp trung bình (Average Case):</strong> O(n log n) với hằng số ẩn rất nhỏ.</li>
-                  <li><strong>Trường hợp xấu nhất (Worst Case):</strong> O(n²) khi mảng đã sắp xếp và chọn chốt là phần tử đầu/cuối.</li>
-                  <li><strong>Bộ nhớ phụ (Space Complexity):</strong> O(log n) phục vụ ngăn xếp gọi đệ quy.</li>
-                </ul>
-              </div>
-
-              <h3 className="text-base font-semibold text-text-primary pt-2">
-                Ý tưởng phân hoạch Lomuto và Hoare
-              </h3>
-
-              <p className="text-text-secondary leading-relaxed">
-                Phân hoạch Hoare là thuật toán phân hoạch nguyên bản của Quicksort. Nó sử dụng hai con trỏ di chuyển ngược chiều nhau từ hai đầu mảng về phía tâm. Số lần hoán vị (swaps) trung bình trong phân hoạch Hoare ít hơn gấp 3 lần so với phân hoạch Lomuto, giúp Quicksort đạt hiệu năng thực tế vượt trội trên CPU hiện đại.
-              </p>
-
-              {/* Code block example */}
-              <div className="rounded-xl overflow-hidden border border-border-default bg-slate-900 text-slate-100 font-mono text-xs p-4">
-                <div className="text-[11px] text-slate-400 pb-2 border-b border-slate-800 mb-2">
-                  // Quicksort implementation in Python
-                </div>
-                <pre className="overflow-x-auto leading-relaxed">
-{`def quicksort(arr):
-    if len(arr) <= 1:
-        return arr
-    pivot = arr[len(arr) // 2]
-    left = [x for x in arr if x < pivot]
-    middle = [x for x in arr if x == pivot]
-    right = [x for x in arr if x > pivot]
-    return quicksort(left) + middle + quicksort(right)`}
-                </pre>
-              </div>
-
-              <p className="text-text-secondary leading-relaxed">
-                Để phòng tránh trường hợp suy biến O(n²), trong thực tế người ta thường áp dụng kỹ thuật chọn chốt ngẫu nhiên (Randomized Pivot) hoặc chọn trung vị của 3 phần tử (Median-of-three).
-              </p>
-            </article>
-
-            {/* Page Footer */}
-            <div className="pt-8 mt-12 border-t border-border-subtle flex items-center justify-between text-xs text-text-muted">
-              <span>DocuNest AI Document Reader</span>
-              <span className="font-mono">Page {currentPage} of {totalPages}</span>
+              {!isReadOnlyViewer && !disableSelectionMenu && (
+                <p className="text-xs text-text-muted mt-1">
+                  {lang === 'en' ? 'Select text to ask a question or create a flashcard.' : 'Chọn văn bản để đặt câu hỏi hoặc tạo thẻ ghi nhớ.'}
+                </p>
+              )}
             </div>
+
+            {/* Banner gợi ý OCR cho PDF scan / ít chữ */}
+            {isPdf && (isLikelyScanned || isExtracting) && onRunOcr && (
+              <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Sparkles size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                  <div className="text-xs">
+                    <div className="font-semibold text-amber-900 dark:text-amber-200">
+                      {isExtracting
+                        ? (lang === 'en' ? 'Scanning the PDF…' : 'AI đang quét OCR toàn bộ trang PDF scan...')
+                        : (lang === 'en' ? 'This PDF contains little selectable text.' : 'Phát hiện tệp PDF có ít lớp chữ (dạng ảnh scan hoặc chứa nhiều ảnh công thức)')}
+                    </div>
+                    <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 mt-0.5">
+                      {isExtracting
+                        ? (lang === 'en' ? 'Extracted text will appear here when scanning finishes.' : 'Hệ thống đang chuyển đổi nội dung và công thức sang văn bản. Trang sẽ tự cập nhật khi xong.')
+                        : (lang === 'en' ? 'Run OCR to extract text and formulas.' : 'Bấm Quét OCR để Gemini AI đọc toàn bộ chữ và công thức LaTeX, giúp Tóm tắt / Quiz / Hỏi đáp chính xác.')}
+                    </p>
+                  </div>
+                </div>
+                {!isExtracting && (
+                  <button
+                    type="button"
+                    onClick={onRunOcr}
+                    className="btn btn-cta py-1.5 px-3 text-xs shrink-0 cursor-pointer"
+                  >
+                    <ScanText size={14} />
+                    <span>{lang === 'en' ? 'Run OCR' : 'Quét OCR'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {extractedText && extractedText.trim().length > 0 ? (
+              <article className="text-sm text-text-secondary leading-relaxed">
+                <RichText content={extractedText} />
+              </article>
+            ) : (
+              <div className="py-10 text-center space-y-2">
+                <p className="text-sm font-medium text-text-primary">
+                  {isExtracting
+                    ? (lang === 'en' ? 'Extracting text…' : 'Đang trích xuất nội dung từ ảnh scan...')
+                    : (lang === 'en' ? 'No extracted text is available.' : 'Chưa có văn bản trích xuất cho tài liệu này')}
+                </p>
+                <p className="text-xs text-text-muted max-w-md mx-auto">
+                  {isPdf
+                    ? (lang === 'en' ? 'Run OCR to read this scanned PDF.' : 'Tệp PDF dạng ảnh scan không có lớp chữ sẵn. Hãy bấm nút "Quét OCR bằng AI" ở trên để đọc nội dung.')
+                    : isReadOnlyViewer
+                      ? (lang === 'en' ? 'Automatic extraction is unavailable.' : 'Không thể trích xuất văn bản tự động từ tệp này.')
+                      : (lang === 'en' ? 'Automatic extraction is unavailable. You can download the original file.' : 'Không thể trích xuất văn bản tự động từ tệp này. Bạn vẫn có thể tải tệp gốc về máy.')}
+                </p>
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      )}
 
-      {/* 3. Floating Context Menu upon text selection */}
-      <FloatingSelectionMenu
-        position={selectionPosition}
-        selectedText={selectedText}
-        onAskAI={onAskAIFromSelection}
-        onCreateFlashcard={onCreateFlashcardFromSelection}
-        onClose={() => setSelectionPosition(null)}
-      />
+      {/* Floating Selection Context Menu (disabled in View-only mode) */}
+      {!isReadOnlyViewer && (
+        <FloatingSelectionMenu
+          position={selectionPosition}
+          selectedText={selectedText}
+          onAskAI={(text) => {
+            onAskAIFromSelection(text);
+            setSelectionPosition(null);
+          }}
+          onCreateFlashcard={(text) => {
+            onCreateFlashcardFromSelection(text);
+            setSelectionPosition(null);
+          }}
+          onClose={() => setSelectionPosition(null)}
+        />
+      )}
     </div>
   );
 };

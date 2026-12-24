@@ -1,39 +1,35 @@
 import React from 'react';
 import {
-  FileText,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
   FileSearch,
   UploadCloud,
   Sparkles,
   HelpCircle,
-  FolderOpen
+  FolderOpen,
+  BookOpen,
+  Share2,
+  Trash2,
 } from 'lucide-react';
-import type { Document, Subject, DocumentFileType } from '@/types';
+import type { Document, Subject } from '@/types';
 import { DocumentCard } from './DocumentCard';
 import { EmptyState } from '../common/EmptyState';
+import { FileTypeVisual } from '@/components/FileTypeVisual';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface DocumentListProps {
   documents: Document[];
   subjects: Subject[];
   viewMode: 'grid' | 'list';
+  selectedDocumentId?: string | null;
   onOpenUpload: () => void;
   onOpenCreateSubject: () => void;
   onSelectDocument?: (doc: Document) => void;
+  onOpenWorkspace?: (doc: Document) => void;
   onStartQuiz?: (doc: Document) => void;
   onOpenSummary?: (doc: Document) => void;
+  onShareDocument?: (doc: Document) => void;
+  onDeleteDocument?: (doc: Document) => void;
   hasSubjects: boolean;
 }
-
-const fileBadgeClasses: Record<DocumentFileType, string> = {
-  pdf: 'badge-pdf',
-  docx: 'badge-doc',
-  pptx: 'badge-ppt',
-  txt: 'badge-code',
-  md: 'badge-code',
-  image: 'badge-img',
-};
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -47,13 +43,18 @@ export const DocumentList: React.FC<DocumentListProps> = ({
   documents,
   subjects,
   viewMode,
+  selectedDocumentId,
   onOpenUpload,
   onOpenCreateSubject,
   onSelectDocument,
+  onOpenWorkspace,
   onStartQuiz,
   onOpenSummary,
+  onShareDocument,
+  onDeleteDocument,
   hasSubjects,
 }) => {
+  const { lang, t } = useLanguage();
   const getSubjectName = (subjectId: string) => {
     const sub = subjects.find((s) => s.id === subjectId);
     return sub ? sub.title : undefined;
@@ -64,9 +65,9 @@ export const DocumentList: React.FC<DocumentListProps> = ({
     return (
       <EmptyState
         icon={FolderOpen}
-        title="Chưa có môn học nào được tạo"
-        description="Hãy tạo môn học đầu tiên (ví dụ: 'Cấu trúc dữ liệu', 'Toán rời rạc') để bắt đầu tải lên tài liệu bài giảng và ôn tập."
-        actionLabel="Tạo môn học mới"
+        title={t('subjects.createTitle')}
+        description={t('documents.noSubjectWarning')}
+        actionLabel={t('subjects.createButton')}
         onAction={onOpenCreateSubject}
       />
     );
@@ -77,27 +78,31 @@ export const DocumentList: React.FC<DocumentListProps> = ({
     return (
       <EmptyState
         icon={FileSearch}
-        title="Không tìm thấy tài liệu phù hợp"
-        description="Chưa có tài liệu nào trong danh mục này hoặc không khớp với từ khóa tìm kiếm. Bạn có thể tải lên tệp bài giảng PDF, DOCX, PPTX mới."
-        actionLabel="Tải lên tài liệu ngay"
+        title={t('dashboard.emptyDocsTitle')}
+        description={t('dashboard.emptyDocsDesc')}
+        actionLabel={t('dashboard.emptyDocsAction')}
         onAction={onOpenUpload}
         actionIcon={UploadCloud}
       />
     );
   }
 
-  // 3. Grid Mode
+  // 3. Grid Mode (responsive 4-column expansion on wide screens)
   if (viewMode === 'grid') {
     return (
-      <div className="dms-file-grid">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {documents.map((doc) => (
           <DocumentCard
             key={doc.id}
             document={doc}
             subjectName={getSubjectName(doc.subjectId)}
+            isSelected={selectedDocumentId === doc.id}
             onOpenDetails={onSelectDocument}
+            onOpenWorkspace={onOpenWorkspace}
             onStartQuiz={onStartQuiz}
             onOpenSummary={onOpenSummary}
+            onShareDocument={onShareDocument}
+            onDeleteDocument={onDeleteDocument}
           />
         ))}
       </div>
@@ -106,108 +111,133 @@ export const DocumentList: React.FC<DocumentListProps> = ({
 
   // 4. Table / List Mode
   return (
-    <div className="dms-table-container">
-      <table className="dms-file-table">
-        <thead>
-          <tr>
-            <th className="w-12 text-center">Định dạng</th>
-            <th>Tên tài liệu</th>
-            <th>Môn học</th>
-            <th>Dung lượng</th>
-            <th>Trạng thái AI</th>
-            <th className="text-right">Hành động</th>
-          </tr>
-        </thead>
-        <tbody>
-          {documents.map((doc) => {
-            const subjectName = getSubjectName(doc.subjectId) || 'Chung';
-            const badgeClass = fileBadgeClasses[doc.fileType] || 'badge-pdf';
+    <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="border-b border-slate-100 dark:border-white/[0.06] bg-slate-50/70 dark:bg-zinc-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+              <th className="py-3 px-5">{t('admin.colDocument')}</th>
+              <th className="py-3 px-4">{t('admin.colSubject')}</th>
+              <th className="py-3 px-4">
+                {lang === 'en' ? 'Size' : 'Dung lượng'}
+              </th>
+              <th className="py-3 px-5 text-right">{t('admin.colActions')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+            {documents.map((doc) => {
+              const subjectName =
+                getSubjectName(doc.subjectId) ||
+                (lang === 'en' ? 'General' : 'Chung');
+              const isSelected = selectedDocumentId === doc.id;
 
-            return (
-              <tr
-                key={doc.id}
-                onClick={() => onSelectDocument?.(doc)}
-                className="group"
-              >
-                {/* Format Badge */}
-                <td className="text-center">
-                  <span className={`file-badge ${badgeClass}`}>
-                    {doc.fileType.toUpperCase()}
-                  </span>
-                </td>
+              return (
+                <tr
+                  key={doc.id}
+                  onClick={() => onSelectDocument?.(doc)}
+                  onDoubleClick={() => onOpenWorkspace?.(doc)}
+                  className={`group cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'bg-sky-50/70 dark:bg-sky-500/10'
+                      : 'hover:bg-slate-50/80 dark:hover:bg-zinc-800/40'
+                  }`}
+                >
+                  {/* Mini FileTypeVisual + Title */}
+                  <td className="py-3.5 px-5">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <FileTypeVisual fileType={doc.fileType} size="sm" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 dark:text-zinc-100 text-sm truncate">
+                          {doc.title || doc.originalName}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                          {doc.metadata?.pageCount
+                            ? `${doc.metadata.pageCount} ${t('common.pages')} · `
+                            : ''}
+                          {new Date(doc.createdAt).toLocaleDateString(
+                            lang === 'en' ? 'en-US' : 'vi-VN'
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
 
-                {/* Title */}
-                <td>
-                  <div className="font-semibold text-text-primary text-sm line-clamp-1">
-                    {doc.title || doc.originalName}
-                  </div>
-                  <div className="text-[11px] text-text-muted">
-                    {doc.metadata?.pageCount ? `${doc.metadata.pageCount} trang • ` : ''}
-                    Cập nhật {new Date(doc.createdAt).toLocaleDateString('vi-VN')}
-                  </div>
-                </td>
-
-                {/* Subject Name */}
-                <td>
-                  <span className="text-xs font-medium text-text-secondary">
-                    {subjectName}
-                  </span>
-                </td>
-
-                {/* File Size */}
-                <td className="font-mono text-xs text-text-muted">
-                  {formatBytes(doc.fileSize)}
-                </td>
-
-                {/* AI Status */}
-                <td>
-                  {doc.aiStatus === 'ready' && (
-                    <span className="inline-flex items-center gap-1 text-xs text-emerald-600 font-medium">
-                      <CheckCircle2 size={13} /> Sẵn sàng
+                  {/* Subject Name */}
+                  <td className="py-3.5 px-4">
+                    <span className="text-xs font-medium text-slate-600 dark:text-zinc-300">
+                      {subjectName}
                     </span>
-                  )}
-                  {doc.aiStatus !== 'ready' && doc.aiStatus !== 'error' && (
-                    <span className="inline-flex items-center gap-1 text-xs text-cta font-medium">
-                      <Clock size={13} className="animate-spin" /> {doc.processingProgress}%
-                    </span>
-                  )}
-                  {doc.aiStatus === 'error' && (
-                    <span className="inline-flex items-center gap-1 text-xs text-status-danger font-medium">
-                      <AlertCircle size={13} /> Lỗi
-                    </span>
-                  )}
-                </td>
+                  </td>
 
-                {/* Actions */}
-                <td className="text-right" onClick={(e) => e.stopPropagation()}>
-                  <div className="flex items-center justify-end gap-1">
-                    {doc.aiStatus === 'ready' && (
-                      <>
+                  {/* File Size */}
+                  <td className="py-3.5 px-4 font-mono text-xs text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                    {formatBytes(doc.fileSize)}
+                  </td>
+
+                  {/* Actions */}
+                  <td
+                    className="py-3.5 px-5 text-right whitespace-nowrap"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="inline-flex items-center justify-end gap-1">
+                      {onOpenWorkspace && (
                         <button
                           type="button"
-                          onClick={() => onOpenSummary?.(doc)}
-                          className="btn-icon p-1 text-primary hover:bg-primary-subtle"
-                          title="Xem tóm tắt AI"
+                          onClick={() => onOpenWorkspace(doc)}
+                          className="btn-icon p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                          title={t('documents.openOriginal')}
                         >
-                          <Sparkles size={14} />
+                          <BookOpen size={14} />
                         </button>
+                      )}
+                      {doc.aiStatus === 'ready' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onOpenSummary?.(doc)}
+                            className="btn-icon p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                            title={t('nav.summaries')}
+                          >
+                            <Sparkles size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onStartQuiz?.(doc)}
+                            className="btn-icon p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                            title={t('documents.tabQuiz')}
+                          >
+                            <HelpCircle size={14} />
+                          </button>
+                        </>
+                      )}
+                      {onShareDocument && (
                         <button
                           type="button"
-                          onClick={() => onStartQuiz?.(doc)}
-                          className="btn-icon p-1 text-cta hover:bg-cta-subtle"
-                          title="Làm trắc nghiệm"
+                          onClick={() => onShareDocument(doc)}
+                          className="btn-icon p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                          title={t('share.buttonLabel')}
                         >
-                          <HelpCircle size={14} />
+                          <Share2 size={14} />
                         </button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                      )}
+                      {onDeleteDocument && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteDocument(doc)}
+                          className="btn-icon p-1.5 rounded-lg text-slate-400 hover:text-status-danger hover:bg-status-danger-bg cursor-pointer"
+                          title={t('common.delete')}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };

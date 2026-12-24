@@ -1,84 +1,147 @@
-import React, { useState, useRef } from 'react';
+'use client';
+
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   UploadCloud,
   FileText,
   AlertCircle,
-  CheckCircle2,
   Clock,
-  Sparkles,
-  ArrowRight
+  CheckCircle2,
+  Plus,
 } from 'lucide-react';
-import type { Subject, Document, DocumentFileType, DocumentAIStatus } from '@/types';
+import type { Subject, Document } from '@/types';
+import { documentsApi } from '@/lib/api';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface UploadModalProps {
   isOpen: boolean;
   onClose: () => void;
   subjects: Subject[];
   initialSubjectId?: string;
+  initialFile?: File | null;
+  initialFiles?: File[];
   onUploadSuccess: (newDocument: Document) => void;
 }
+
+type FileUploadStatus = 'pending' | 'uploading' | 'done' | 'error';
+
+interface QueuedFile {
+  id: string;
+  file: File;
+  status: FileUploadStatus;
+  error?: string;
+}
+
+const VALID_EXTENSIONS = ['pdf', 'docx', 'pptx', 'txt', 'md'];
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 export const UploadModal: React.FC<UploadModalProps> = ({
   isOpen,
   onClose,
   subjects,
   initialSubjectId,
+  initialFile = null,
+  initialFiles = [],
   onUploadSuccess,
 }) => {
+  const { t, lang } = useLanguage();
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
     initialSubjectId && initialSubjectId !== 'all'
       ? initialSubjectId
       : subjects[0]?.id || ''
   );
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [queuedFiles, setQueuedFiles] = useState<QueuedFile[]>([]);
   const [documentTitle, setDocumentTitle] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Upload & AI simulation states
   const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [currentStep, setCurrentStep] = useState<
-    'idle' | 'uploading' | 'extracting' | 'summarizing' | 'embedding' | 'ready'
-  >('idle');
+  const [completedCount, setCompletedCount] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  if (!isOpen) return null;
+  // Sync selectedSubjectId when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    if (
+      initialSubjectId &&
+      initialSubjectId !== 'all' &&
+      subjects.some((s) => s.id === initialSubjectId)
+    ) {
+      setSelectedSubjectId(initialSubjectId);
+    } else if (subjects.length > 0) {
+      setSelectedSubjectId((prev) =>
+        subjects.some((s) => s.id === prev) ? prev : subjects[0].id
+      );
+    }
+  }, [isOpen, initialSubjectId, subjects]);
 
-  const getFileType = (filename: string): DocumentFileType => {
-    const ext = filename.split('.').pop()?.toLowerCase();
-    if (ext === 'pdf') return 'pdf';
-    if (ext === 'docx' || ext === 'doc') return 'docx';
-    if (ext === 'pptx' || ext === 'ppt') return 'pptx';
-    if (ext === 'txt') return 'txt';
-    if (ext === 'md') return 'md';
-    return 'pdf';
-  };
-
-  const validateAndSetFile = (file: File) => {
+  const addFilesToQueue = (files: File[]) => {
     setErrorMsg(null);
-    const validExtensions = ['pdf', 'docx', 'pptx', 'doc', 'ppt', 'txt', 'md'];
-    const ext = file.name.split('.').pop()?.toLowerCase();
+    const errors: string[] = [];
+    const accepted: QueuedFile[] = [];
 
-    if (!ext || !validExtensions.includes(ext)) {
-      setErrorMsg('Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp .PDF, .DOCX hoặc .PPTX.');
-      return;
+    for (const file of files) {
+      const ext = file.name.split('.').pop()?.toLowerCase();
+      if (!ext || !VALID_EXTENSIONS.includes(ext)) {
+        errors.push(
+          lang === 'en'
+            ? `"${file.name}": unsupported format (only PDF, DOCX, PPTX, TXT, MD).`
+            : `"${file.name}": định dạng không hỗ trợ (chỉ hỗ trợ PDF, DOCX, PPTX, TXT, MD).`
+        );
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        errors.push(
+          lang === 'en'
+            ? `"${file.name}": exceeds 50MB limit.`
+            : `"${file.name}": vượt quá giới hạn 50MB.`
+        );
+        continue;
+      }
+      accepted.push({
+        id: `${file.name}_${file.size}_${file.lastModified}_${Math.random().toString(36).slice(2, 6)}`,
+        file,
+        status: 'pending',
+      });
     }
 
-    if (file.size > 50 * 1024 * 1024) {
-      setErrorMsg('Dung lượng tệp vượt quá giới hạn 50MB.');
-      return;
+    if (errors.length > 0) {
+      setErrorMsg(errors[0]);
     }
 
-    setSelectedFile(file);
-    if (!documentTitle) {
-      // Auto fill title without extension
-      const baseName = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
-      setDocumentTitle(baseName);
+    if (accepted.length > 0) {
+      setQueuedFiles((prev) => {
+        const existingKeys = new Set(prev.map((q) => `${q.file.name}_${q.file.size}`));
+        const deduped = accepted.filter(
+          (item) => !existingKeys.has(`${item.file.name}_${item.file.size}`)
+        );
+        const next = [...prev, ...deduped];
+        if (next.length === 1) {
+          const only = next[0].file;
+          const baseName =
+            only.name.substring(0, only.name.lastIndexOf('.')) || only.name;
+          setDocumentTitle(baseName);
+        } else {
+          setDocumentTitle('');
+        }
+        return next;
+      });
     }
   };
+
+  // Accept initial dropped file(s)
+  useEffect(() => {
+    if (!isOpen) return;
+    const incoming = initialFiles.length > 0 ? initialFiles : initialFile ? [initialFile] : [];
+    if (incoming.length > 0) {
+      addFilesToQueue(incoming);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialFile, initialFiles]);
+
+  if (!isOpen) return null;
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -93,104 +156,138 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      validateAndSetFile(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      addFilesToQueue(Array.from(e.dataTransfer.files));
     }
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      validateAndSetFile(e.target.files[0]);
+    if (e.target.files && e.target.files.length > 0) {
+      addFilesToQueue(Array.from(e.target.files));
+      e.target.value = '';
     }
   };
 
-  const handleStartUpload = () => {
-    if (!selectedFile) {
-      setErrorMsg('Vui lòng chọn một tệp tài liệu để tải lên.');
-      return;
-    }
-    if (!selectedSubjectId) {
-      setErrorMsg('Vui lòng chọn môn học tương ứng.');
-      return;
-    }
-
-    setIsUploading(true);
-    setCurrentStep('uploading');
-    setUploadProgress(20);
-
-    // Simulated progress steps to demonstrate AI OCR -> Summary -> Embeddings
-    setTimeout(() => {
-      setUploadProgress(50);
-      setCurrentStep('extracting');
-    }, 700);
-
-    setTimeout(() => {
-      setUploadProgress(75);
-      setCurrentStep('summarizing');
-    }, 1500);
-
-    setTimeout(() => {
-      setUploadProgress(95);
-      setCurrentStep('embedding');
-    }, 2200);
-
-    setTimeout(() => {
-      setUploadProgress(100);
-      setCurrentStep('ready');
-
-      const newDoc: Document = {
-        id: `doc_${Date.now()}`,
-        title: documentTitle || selectedFile.name,
-        originalName: selectedFile.name,
-        fileUrl: URL.createObjectURL(selectedFile),
-        fileType: getFileType(selectedFile.name),
-        fileSize: selectedFile.size,
-        subjectId: selectedSubjectId,
-        aiStatus: 'ready',
-        processingProgress: 100,
-        metadata: {
-          pageCount: Math.floor(Math.random() * 30) + 5,
-          wordCount: Math.floor(Math.random() * 5000) + 1200,
-          language: 'vi',
-        },
-        userId: 'user_default',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      onUploadSuccess(newDoc);
-
-      setTimeout(() => {
-        handleResetAndClose();
-      }, 800);
-    }, 2800);
+  const handleRemoveFile = (id: string) => {
+    if (isUploading) return;
+    setQueuedFiles((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      if (next.length === 1) {
+        const only = next[0].file;
+        setDocumentTitle(
+          only.name.substring(0, only.name.lastIndexOf('.')) || only.name
+        );
+      } else {
+        setDocumentTitle('');
+      }
+      return next;
+    });
   };
 
   const handleResetAndClose = () => {
-    setSelectedFile(null);
+    if (isUploading) return;
+    setQueuedFiles([]);
     setDocumentTitle('');
     setIsUploading(false);
-    setUploadProgress(0);
-    setCurrentStep('idle');
+    setCompletedCount(0);
     setErrorMsg(null);
     onClose();
   };
 
+  const handleStartUpload = async () => {
+    setErrorMsg(null);
+    if (queuedFiles.length === 0) {
+      setErrorMsg(t('documents.selectFileError'));
+      return;
+    }
+    if (!selectedSubjectId) {
+      setErrorMsg(t('documents.selectSubjectError'));
+      return;
+    }
+
+    setIsUploading(true);
+    setCompletedCount(0);
+
+    let failedCount = 0;
+    const isSingle = queuedFiles.length === 1;
+
+    for (let i = 0; i < queuedFiles.length; i++) {
+      const item = queuedFiles[i];
+      if (item.status === 'done') {
+        setCompletedCount((prev) => prev + 1);
+        continue;
+      }
+
+      setQueuedFiles((prev) =>
+        prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading', error: undefined } : q))
+      );
+
+      try {
+        const customTitle = isSingle ? documentTitle.trim() || undefined : undefined;
+        const uploadedDoc = await documentsApi.upload(
+          item.file,
+          selectedSubjectId,
+          customTitle
+        );
+        setQueuedFiles((prev) =>
+          prev.map((q) => (q.id === item.id ? { ...q, status: 'done' } : q))
+        );
+        setCompletedCount((prev) => prev + 1);
+        onUploadSuccess(uploadedDoc);
+      } catch (err: unknown) {
+        failedCount += 1;
+        const msg =
+          err instanceof Error ? err.message : t('documents.uploadError');
+        setQueuedFiles((prev) =>
+          prev.map((q) =>
+            q.id === item.id ? { ...q, status: 'error', error: msg } : q
+          )
+        );
+      }
+    }
+
+    setIsUploading(false);
+
+    if (failedCount === 0) {
+      setTimeout(() => {
+        setQueuedFiles([]);
+        setDocumentTitle('');
+        setCompletedCount(0);
+        setErrorMsg(null);
+        onClose();
+      }, 450);
+    } else {
+      setErrorMsg(
+        lang === 'en'
+          ? `${failedCount} file(s) failed to upload. You can retry.`
+          : `${failedCount} tệp tải lên thất bại. Bạn có thể bấm thử lại.`
+      );
+    }
+  };
+
+  const progressPercent =
+    queuedFiles.length > 0
+      ? Math.round((completedCount / queuedFiles.length) * 100)
+      : 0;
+
   return (
     <div className="dms-modal-backdrop" onClick={handleResetAndClose}>
-      <div className="dms-modal max-w-lg" onClick={(e) => e.stopPropagation()}>
+      <div className="dms-modal max-w-xl" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="dms-modal-header">
           <div>
-            <h3 className="font-bold text-base text-text-primary">Tải lên tài liệu học tập</h3>
+            <h3 className="font-bold text-base text-text-primary">
+              {t('documents.uploadTitle')}
+            </h3>
             <p className="text-xs text-text-muted mt-0.5">
-              AI sẽ tự động đọc, trích xuất OCR, tạo tóm tắt và sinh ngân hàng câu hỏi
+              {t('documents.uploadSubtitle')}
             </p>
           </div>
           <button
             type="button"
             onClick={handleResetAndClose}
-            className="btn-icon p-1 text-text-muted hover:text-text-primary cursor-pointer"
+            disabled={isUploading}
+            className="btn-icon p-1 text-text-muted hover:text-text-primary cursor-pointer disabled:opacity-40"
           >
             <X size={18} />
           </button>
@@ -207,7 +304,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
           {/* Subject Selection */}
           <div className="form-input-group">
-            <label className="form-label">Chọn môn học</label>
+            <label className="form-label">{t('documents.selectSubject')}</label>
             <select
               value={selectedSubjectId}
               onChange={(e) => setSelectedSubjectId(e.target.value)}
@@ -216,14 +313,25 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             >
               {subjects.map((sub) => (
                 <option key={sub.id} value={sub.id}>
-                  {sub.code ? `[${sub.code}] ` : ''}{sub.title}
+                  {sub.code ? `[${sub.code}] ` : ''}
+                  {sub.title}
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Drag & Drop Area */}
-          {!selectedFile ? (
+          {/* Hidden Multi-file Input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pdf,.docx,.doc,.pptx,.ppt,.txt,.md"
+            onChange={handleFileSelect}
+            className="hidden"
+          />
+
+          {/* Drag & Drop Area or File Queue */}
+          {queuedFiles.length === 0 ? (
             <div
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
@@ -235,87 +343,143 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   : 'border-border-default hover:border-primary-400 bg-canvas/60'
               }`}
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,.docx,.doc,.pptx,.ppt,.txt,.md"
-                onChange={handleFileSelect}
-                className="hidden"
-              />
               <div className="w-12 h-12 rounded-full bg-primary-subtle text-primary flex items-center justify-center">
                 <UploadCloud size={24} />
               </div>
               <div className="text-xs font-semibold text-text-primary">
-                Kéo thả file vào đây hoặc <span className="text-primary underline">chọn tệp từ máy</span>
+                {t('documents.dropzoneText')}
               </div>
               <p className="text-[11px] text-text-muted">
-                Hỗ trợ PDF, Word (DOCX), PowerPoint (PPTX) tối đa 50MB
+                {t('documents.dropzoneHint')}
               </p>
             </div>
           ) : (
-            <div className="p-3.5 bg-canvas rounded-xl border border-border-default flex items-center justify-between">
-              <div className="flex items-center gap-3 overflow-hidden">
-                <div className="w-10 h-10 rounded-lg bg-primary-subtle text-primary flex items-center justify-center shrink-0">
-                  <FileText size={22} />
-                </div>
-                <div className="truncate">
-                  <div className="text-xs font-semibold text-text-primary truncate">
-                    {selectedFile.name}
-                  </div>
-                  <div className="text-[11px] text-text-muted font-mono">
-                    {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
-                  </div>
-                </div>
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`space-y-2 rounded-xl border p-2.5 transition-colors ${
+                isDragging
+                  ? 'border-cta bg-cta-subtle/40'
+                  : 'border-border-default bg-canvas/40'
+              }`}
+            >
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-semibold text-text-secondary">
+                  {lang === 'en'
+                    ? `${queuedFiles.length} file(s) selected`
+                    : `Đã chọn ${queuedFiles.length} tệp`}
+                </span>
+                {!isUploading && (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    <span>{lang === 'en' ? 'Add more files' : 'Thêm tệp'}</span>
+                  </button>
+                )}
               </div>
 
-              {!isUploading && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedFile(null)}
-                  className="btn-icon p-1 text-text-muted hover:text-status-danger cursor-pointer"
-                >
-                  <X size={16} />
-                </button>
-              )}
+              <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
+                {queuedFiles.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-2.5 bg-surface rounded-lg border border-border-subtle flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-primary-subtle text-primary flex items-center justify-center shrink-0">
+                        {item.status === 'done' ? (
+                          <CheckCircle2 size={16} className="text-emerald-600" />
+                        ) : item.status === 'uploading' ? (
+                          <Clock size={16} className="animate-spin text-cta" />
+                        ) : item.status === 'error' ? (
+                          <AlertCircle size={16} className="text-status-danger" />
+                        ) : (
+                          <FileText size={16} />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-text-primary truncate">
+                          {item.file.name}
+                        </div>
+                        <div className="text-[11px] text-text-muted flex items-center gap-2">
+                          <span className="font-mono">
+                            {(item.file.size / (1024 * 1024)).toFixed(2)} MB
+                          </span>
+                          {item.status === 'uploading' && (
+                            <span className="text-cta font-medium">
+                              {t('documents.uploading')}
+                            </span>
+                          )}
+                          {item.status === 'done' && (
+                            <span className="text-emerald-600 font-medium">
+                              {lang === 'en' ? 'Uploaded' : 'Hoàn tất'}
+                            </span>
+                          )}
+                          {item.status === 'error' && (
+                            <span className="text-status-danger truncate">
+                              {item.error}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {!isUploading && item.status !== 'done' && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFile(item.id)}
+                        className="btn-icon p-1 text-text-muted hover:text-status-danger cursor-pointer shrink-0"
+                        aria-label={t('common.delete')}
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          {/* Document Title Input */}
-          {selectedFile && (
+          {/* Optional Custom Title (only when uploading a single file) */}
+          {queuedFiles.length === 1 && (
             <div className="form-input-group">
-              <label className="form-label">Tên hiển thị tài liệu</label>
+              <label className="form-label">{t('documents.docTitleLabel')}</label>
               <input
                 type="text"
                 value={documentTitle}
                 onChange={(e) => setDocumentTitle(e.target.value)}
                 disabled={isUploading}
-                placeholder="Nhập tên tài liệu..."
+                placeholder={t('documents.docTitlePlaceholder')}
                 className="form-input text-xs"
               />
             </div>
           )}
 
-          {/* Upload Progress & AI Processing Stage */}
+          {/* Batch Upload Progress */}
           {isUploading && (
-            <div className="p-4 bg-primary-subtle/50 border border-primary-200 rounded-xl space-y-3">
+            <div className="p-3.5 bg-primary-subtle/50 border border-primary-200 rounded-xl space-y-2.5">
               <div className="flex items-center justify-between text-xs font-medium">
                 <span className="text-primary font-semibold flex items-center gap-1.5">
                   <Clock size={14} className="animate-spin text-cta" />
-                  {currentStep === 'uploading' && 'Đang tải lên máy chủ...'}
-                  {currentStep === 'extracting' && 'AI trích xuất OCR văn bản...'}
-                  {currentStep === 'summarizing' && 'Tạo tóm tắt và khái niệm chính...'}
-                  {currentStep === 'embedding' && 'Tính toán Vector Indexing RAG...'}
-                  {currentStep === 'ready' && 'Hoàn tất! Sẵn sàng sử dụng'}
+                  <span>
+                    {lang === 'en'
+                      ? `Uploading ${Math.min(completedCount + 1, queuedFiles.length)} / ${queuedFiles.length} file(s)...`
+                      : `Đang tải lên ${Math.min(completedCount + 1, queuedFiles.length)} / ${queuedFiles.length} tệp...`}
+                  </span>
                 </span>
-                <span className="font-mono text-text-primary font-bold">{uploadProgress}%</span>
+                <span className="font-mono text-text-primary font-bold">
+                  {progressPercent}%
+                </span>
               </div>
 
-              {/* Progress bar */}
               <div className="w-full h-2 bg-border-default rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary transition-all duration-normal rounded-full"
-                  style={{ width: `${uploadProgress}%` }}
-                ></div>
+                  style={{ width: `${Math.max(progressPercent, 10)}%` }}
+                />
               </div>
             </div>
           )}
@@ -329,23 +493,29 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             disabled={isUploading}
             className="btn btn-secondary text-xs cursor-pointer"
           >
-            Hủy bỏ
+            {t('common.cancel')}
           </button>
           <button
             type="button"
             onClick={handleStartUpload}
-            disabled={!selectedFile || isUploading}
+            disabled={queuedFiles.length === 0 || isUploading}
             className="btn btn-cta text-xs cursor-pointer inline-flex items-center gap-1.5"
           >
             {isUploading ? (
               <>
                 <Clock size={14} className="animate-spin" />
-                <span>Đang xử lý...</span>
+                <span>{t('documents.uploading')}</span>
               </>
             ) : (
               <>
                 <UploadCloud size={14} />
-                <span>Bắt đầu phân tích AI</span>
+                <span>
+                  {queuedFiles.length > 1
+                    ? lang === 'en'
+                      ? `Upload ${queuedFiles.length} files`
+                      : `Tải lên ${queuedFiles.length} tệp`
+                    : t('documents.uploadButton')}
+                </span>
               </>
             )}
           </button>

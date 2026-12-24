@@ -35,22 +35,31 @@
   pointer-events: none;
 }
 
-/* Primary CTA Button (Upload, Save, Create) */
+/* Primary CTA Button (Upload, Save, Create) — restrained & crisp */
 .btn-cta {
-  background-color: var(--color-cta);
-  color: var(--text-inverse);
-  box-shadow: 0 1px 3px rgba(249, 115, 22, 0.3);
+  background-color: #18181b;
+  color: #ffffff;
+  border: 1px solid rgba(24, 24, 27, 0.1);
 }
 
 .btn-cta:hover {
-  background-color: var(--color-cta-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(249, 115, 22, 0.35);
+  background-color: #27272a;
 }
 
 .btn-cta:active {
-  background-color: var(--color-cta-active);
-  transform: translateY(0);
+  background-color: #09090b;
+}
+
+[data-theme="dark"] .btn-cta,
+.dark .btn-cta {
+  background-color: #f4f4f5;
+  color: #09090b;
+  border-color: transparent;
+}
+
+[data-theme="dark"] .btn-cta:hover,
+.dark .btn-cta:hover {
+  background-color: #ffffff;
 }
 
 .btn-cta:focus-visible {
@@ -60,19 +69,15 @@
 /* Primary Brand Button (Confirm, Navigate, Share) */
 .btn-primary {
   background-color: var(--color-primary);
-  color: var(--text-inverse);
-  box-shadow: 0 1px 3px rgba(13, 148, 136, 0.3);
+  color: #ffffff;
 }
 
 .btn-primary:hover {
   background-color: var(--color-primary-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(13, 148, 136, 0.35);
 }
 
 .btn-primary:active {
   background-color: var(--color-primary-active);
-  transform: translateY(0);
 }
 
 /* Secondary Button (Outline, Filter, Cancel) */
@@ -181,8 +186,20 @@
 
 .dms-search-bar:focus-within {
   background-color: var(--bg-surface);
-  border-color: var(--color-primary-500);
+  border-color: var(--border-strong);
   box-shadow: var(--shadow-focus);
+}
+
+[data-theme="dark"] .dms-search-bar,
+.dark .dms-search-bar {
+  background-color: #18181b;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme="dark"] .dms-search-bar:focus-within,
+.dark .dms-search-bar:focus-within {
+  background-color: #1c1c1f;
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 .dms-search-input {
@@ -213,7 +230,7 @@
 .dms-file-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: 1rem;
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
@@ -225,9 +242,9 @@
 }
 
 .dms-file-card:hover {
-  border-color: var(--color-primary-300);
+  border-color: var(--border-strong);
   box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
 .dms-file-card.selected {
@@ -245,6 +262,11 @@
   justify-content: center;
   overflow: hidden;
   position: relative;
+}
+
+[data-theme="dark"] .dms-file-preview,
+.dark .dms-file-preview {
+  background-color: rgba(39, 39, 42, 0.42);
 }
 
 .dms-file-info {
@@ -342,7 +364,7 @@
   align-items: center;
   gap: var(--space-3);
   padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
+  border-radius: 0.75rem;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
@@ -357,13 +379,15 @@
 }
 
 .nav-item.active {
-  background-color: var(--color-primary-subtle);
-  color: var(--color-primary-700);
+  background-color: #f0f9ff;
+  color: #0369a1;
   font-weight: var(--font-weight-semibold);
 }
 
-[data-theme="dark"] .nav-item.active {
-  color: var(--color-primary-300);
+[data-theme="dark"] .nav-item.active,
+.dark .nav-item.active {
+  background-color: rgba(14, 165, 233, 0.15);
+  color: #7dd3fc;
 }
 
 /* ==========================================================================
@@ -372,7 +396,7 @@
 .dms-modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgba(15, 23, 42, 0.6);
+  background-color: rgba(9, 9, 11, 0.65);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   display: flex;

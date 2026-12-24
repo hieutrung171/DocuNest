@@ -61,3 +61,40 @@ export interface QuizSessionResult {
   timeSpentSeconds: number;
   completedAt: string;
 }
+
+export interface MockExamQuestion {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  question: string;
+  options: QuizOption[];
+  explanation: string;
+  difficulty: QuizDifficulty;
+  referenceSnippet?: string;
+  tags: string[];
+}
+
+export interface MockExamDifficultyBreakdown {
+  easy: number;
+  medium: number;
+  hard: number;
+}
+
+export interface MockExamAttemptSummary {
+  id: string;
+  subjectId: string | null;
+  subjectName: string;
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  durationMinutes: number;
+  isRetry: boolean;
+  difficultyBreakdown: MockExamDifficultyBreakdown;
+  timeSpentSeconds: number;
+  createdAt: string;
+}
+
+export interface MockExamAttemptDetail extends MockExamAttemptSummary {
+  questions: MockExamQuestion[];
+  userAnswers: Record<string, string>;
+}

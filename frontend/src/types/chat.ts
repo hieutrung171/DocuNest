@@ -5,6 +5,17 @@
 
 export type MessageSender = 'user' | 'assistant' | 'system';
 
+export type ChatRagStatus =
+  | 'grounded'
+  | 'other_subject_match'
+  | 'not_found'
+  | 'general_knowledge';
+
+export interface SuggestedSubjectInfo {
+  id: string;
+  name: string;
+}
+
 export interface Citation {
   /** Định danh trích dẫn */
   id: string;
@@ -25,9 +36,21 @@ export interface Citation {
   similarityScore?: number;
 }
 
+export interface ChatSession {
+  id: string;
+  userId: string;
+  title: string;
+  subjectId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ChatMessage {
   /** Định danh duy nhất của tin nhắn */
   id: string;
+
+  /** ID phiên chat (Multi-session) */
+  sessionId?: string | null;
 
   /** ID phiên hội thoại (Conversation / Session ID) */
   conversationId: string;
@@ -43,6 +66,18 @@ export interface ChatMessage {
 
   /** Trạng thái gửi / sinh câu trả lời */
   status?: 'sending' | 'streaming' | 'completed' | 'error';
+
+  /** Trạng thái 3-Tier RAG cho tin nhắn phản hồi */
+  ragStatus?: ChatRagStatus;
+
+  /** Môn học gợi ý nếu câu hỏi thuộc môn khác (Tier 2) */
+  suggestedSubject?: SuggestedSubjectInfo | null;
+
+  /** Đánh dấu câu trả lời dùng kiến thức chung ngoài tài liệu (Tier 3) */
+  isGeneralKnowledge?: boolean;
+
+  /** Câu hỏi gốc để hỗ trợ bấm hỏi lại theo môn khác hoặc kiến thức chung */
+  originalPrompt?: string;
 
   /** Lượng token sử dụng trong lượt phản hồi này */
   tokenUsage?: {
