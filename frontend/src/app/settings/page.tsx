@@ -1,12 +1,16 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  SlidersHorizontal,
+  Share2,
   Shield,
-  Sparkles,
-  AlertTriangle,
+  Sun,
+  Moon,
+  Monitor,
+  Copy,
+  Check,
   Download,
   Trash2,
   Eye,
@@ -14,62 +18,89 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
-  User as UserIcon,
+  KeyRound,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { useAuth } from '@/context/AuthContext';
-import { useLanguage } from '@/contexts/LanguageContext';
-import { subjectsApi, usersApi } from '@/lib/api';
-import type { Subject, UserPreferences } from '@/types';
+import { useTheme, type ThemePreference } from '@/context/ThemeContext';
+import { useLanguage, type Language } from '@/contexts/LanguageContext';
+import {
+  getCursorEffectEnabled,
+  setCursorEffectEnabled,
+  getDefaultSharePermission,
+  setDefaultSharePermission,
+} from '@/lib/clientPreferences';
+import {
+  subjectsApi,
+  usersApi,
+  documentsApi,
+  notesApi,
+  aiApi,
+} from '@/lib/api';
+import type { Subject, Document, UserPreferences } from '@/types';
+
+type SettingsTab = 'general' | 'sharing' | 'account';
 
 interface ToastState {
   type: 'success' | 'error';
   message: string;
 }
 
-const DEFAULT_PREFS: UserPreferences = {
-  ai_language: 'vi',
-  summary_detail: 'standard',
-  default_quiz_count: 10,
-};
+const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
-const SUMMARY_DETAIL_OPTIONS: Array<{
-  value: UserPreferences['summary_detail'];
-  label: string;
-  desc: string;
-}> = [
-  {
-    value: 'concise',
-    label: 'Ngắn gọn',
-    desc: 'Chỉ giữ các ý cốt lõi và gạch đầu dòng trọng tâm.',
-  },
-  {
-    value: 'standard',
-    label: 'Tiêu chuẩn',
-    desc: 'Cân bằng giữa tổng quan chương và giải thích khái niệm.',
-  },
-  {
-    value: 'detailed',
-    label: 'Chuyên sâu',
-    desc: 'Phân tích kỹ công thức, ví dụ và liên kết kiến thức.',
-  },
-];
+function formatStorageBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB';
+  const kb = 1024;
+  const mb = kb * 1024;
+  const gb = mb * 1024;
+  if (bytes >= gb) return `${(bytes / gb).toFixed(2)} GB`;
+  if (bytes >= mb) return `${(bytes / mb).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / kb))} KB`;
+}
 
-const QUIZ_COUNT_OPTIONS: Array<UserPreferences['default_quiz_count']> = [5, 10, 15, 20];
+const SECONDARY_BTN_CLASS =
+  'px-4 py-2 rounded-lg bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0';
+
+const PRIMARY_BTN_CLASS =
+  'px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0';
+
+const DANGER_OUTLINE_BTN_CLASS =
+  'px-4 py-2 rounded-lg bg-white dark:bg-zinc-900 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 shrink-0';
 
 export default function SettingsPage() {
   const router = useRouter();
   const { user, isLoading: isAuthLoading, updateUserState, logout } = useAuth();
-  const { t } = useLanguage();
+  const { themePreference, setThemePreference } = useTheme();
+  const { lang, setLang, t } = useLanguage();
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [activeTab, setActiveTab] = useState<SettingsTab>('general');
   const [toast, setToast] = useState<ToastState | null>(null);
 
-  // Section 1: Password state
+  // Tab 1: General & Appearance
+  const [cursorEnabled, setCursorEnabledState] = useState<boolean>(true);
+
+  // Tab 2: Sharing & Privacy
+  const [copiedUsername, setCopiedUsername] = useState(false);
+  const [isEditingUsername, setIsEditingUsername] = useState(false);
+  const [usernameDraft, setUsernameDraft] = useState('');
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [isSavingUsername, setIsSavingUsername] = useState(false);
+
+  const [defaultSharePerm, setDefaultSharePermState] = useState<'viewer' | 'learner'>('learner');
+  const [allowUsernameSearch, setAllowUsernameSearch] = useState<boolean>(true);
+  const [isSavingPrivacy, setIsSavingPrivacy] = useState(false);
+
+  // Tab 3: Account & Data
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [isLoadingDocs, setIsLoadingDocs] = useState(false);
+  const [isExportingNotes, setIsExportingNotes] = useState(false);
+
+  // Change Password Modal
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -78,12 +109,11 @@ export default function SettingsPage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
-  // Section 2: Preferences state
-  const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFS);
-  const [isSavingPrefs, setIsSavingPrefs] = useState(false);
+  // Clear Q&A History Modal
+  const [isClearChatModalOpen, setIsClearChatModalOpen] = useState(false);
+  const [isClearingChat, setIsClearingChat] = useState(false);
 
-  // Section 3: Data & Danger Zone state
-  const [isExporting, setIsExporting] = useState(false);
+  // Delete Account Modal
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteEmailConfirm, setDeleteEmailConfirm] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
@@ -97,49 +127,195 @@ export default function SettingsPage() {
     }
   }, [isAuthLoading, user, router]);
 
-  // Sync preferences from user
+  // Load client preferences
   useEffect(() => {
-    if (user?.preferences) {
-      setPrefs({
-        ai_language: user.preferences.ai_language || 'vi',
-        summary_detail: user.preferences.summary_detail || 'standard',
-        default_quiz_count: user.preferences.default_quiz_count || 10,
-      });
+    setCursorEnabledState(getCursorEffectEnabled());
+    setDefaultSharePermState(getDefaultSharePermission());
+  }, []);
+
+  // Sync user preferences when user loads
+  useEffect(() => {
+    if (!user) return;
+    const serverPerm = user.preferences?.default_share_permission;
+    if (serverPerm === 'viewer' || serverPerm === 'learner') {
+      setDefaultSharePermState(serverPerm);
+      setDefaultSharePermission(serverPerm);
+    }
+    if (typeof user.preferences?.allow_username_search === 'boolean') {
+      setAllowUsernameSearch(user.preferences.allow_username_search);
+    } else {
+      setAllowUsernameSearch(true);
     }
   }, [user]);
 
-  // Fetch subjects for sidebar
+  // Load sidebar subjects & documents for storage summary
   useEffect(() => {
     if (!user) return;
     subjectsApi.getAll().then(setSubjects).catch(() => {});
+
+    setIsLoadingDocs(true);
+    documentsApi
+      .getAll()
+      .then(setDocuments)
+      .catch(() => setDocuments([]))
+      .finally(() => setIsLoadingDocs(false));
   }, [user]);
 
   // Auto-dismiss toast
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3500);
-    return () => clearTimeout(timer);
+    const timer = window.setTimeout(() => setToast(null), 3500);
+    return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // 1. Handle Change Password
+  const totalStorageBytes = useMemo(
+    () => documents.reduce((acc, doc) => acc + (Number(doc.fileSize) || 0), 0),
+    [documents]
+  );
+
+  const buildMergedPreferences = (
+    overrides: Partial<UserPreferences>
+  ): UserPreferences => ({
+    ai_language: user?.preferences?.ai_language || 'vi',
+    summary_detail: user?.preferences?.summary_detail || 'standard',
+    default_quiz_count: user?.preferences?.default_quiz_count || 10,
+    default_share_permission: defaultSharePerm,
+    allow_username_search: allowUsernameSearch,
+    ...overrides,
+  });
+
+  // 1. Toggle Cursor Effect
+  const handleToggleCursorEffect = () => {
+    const next = !cursorEnabled;
+    setCursorEnabledState(next);
+    setCursorEffectEnabled(next);
+  };
+
+  // 2. Copy & Update Username
+  const handleCopyUsername = async () => {
+    if (!user?.username) return;
+    try {
+      await navigator.clipboard.writeText(`@${user.username}`);
+      setCopiedUsername(true);
+      window.setTimeout(() => setCopiedUsername(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleOpenUsernameEditor = () => {
+    if (!user) return;
+    setUsernameDraft(user.username || '');
+    setUsernameError(null);
+    setIsEditingUsername(true);
+  };
+
+  const handleSaveUsername = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const cleaned = usernameDraft.trim().replace(/^@+/, '').toLowerCase();
+    if (!USERNAME_REGEX.test(cleaned)) {
+      setUsernameError(t('settings.usernameInvalid'));
+      return;
+    }
+    if (cleaned === user.username) {
+      setIsEditingUsername(false);
+      return;
+    }
+
+    try {
+      setIsSavingUsername(true);
+      setUsernameError(null);
+      const updated = await usersApi.updateMe({ username: cleaned });
+      updateUserState(updated);
+      setIsEditingUsername(false);
+      setToast({ type: 'success', message: t('settings.usernameSaved') });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : t('common.errorGeneric');
+      setUsernameError(msg);
+    } finally {
+      setIsSavingUsername(false);
+    }
+  };
+
+  // 3. Default Share Permission & Allow Username Search
+  const handleChangeDefaultSharePerm = async (perm: 'viewer' | 'learner') => {
+    if (perm === defaultSharePerm || isSavingPrivacy) return;
+    const prev = defaultSharePerm;
+    setDefaultSharePermState(perm);
+    setDefaultSharePermission(perm);
+
+    try {
+      setIsSavingPrivacy(true);
+      const updated = await usersApi.updateMe({
+        preferences: buildMergedPreferences({ default_share_permission: perm }),
+      });
+      updateUserState(updated);
+      setToast({ type: 'success', message: t('settings.privacySaved') });
+    } catch (err: unknown) {
+      setDefaultSharePermState(prev);
+      setDefaultSharePermission(prev);
+      setToast({
+        type: 'error',
+        message: err instanceof Error ? err.message : t('common.errorGeneric'),
+      });
+    } finally {
+      setIsSavingPrivacy(false);
+    }
+  };
+
+  const handleToggleAllowSearch = async () => {
+    if (isSavingPrivacy) return;
+    const next = !allowUsernameSearch;
+    setAllowUsernameSearch(next);
+
+    try {
+      setIsSavingPrivacy(true);
+      const updated = await usersApi.updateMe({
+        preferences: buildMergedPreferences({ allow_username_search: next }),
+      });
+      updateUserState(updated);
+      setToast({ type: 'success', message: t('settings.privacySaved') });
+    } catch (err: unknown) {
+      setAllowUsernameSearch(!next);
+      setToast({
+        type: 'error',
+        message: err instanceof Error ? err.message : t('common.errorGeneric'),
+      });
+    } finally {
+      setIsSavingPrivacy(false);
+    }
+  };
+
+  // 4. Change Password Modal Handler
+  const openPasswordModal = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setShowCurrentPw(false);
+    setShowNewPw(false);
+    setPasswordError(null);
+    setIsPasswordModalOpen(true);
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError(null);
 
     if (!currentPassword || !newPassword || !confirmPassword) {
-      setPasswordError('Vui lòng điền đầy đủ các trường mật khẩu.');
+      setPasswordError(t('settings.errPasswordEmpty'));
       return;
     }
     if (newPassword.length < 6) {
-      setPasswordError('Mật khẩu mới phải có tối thiểu 6 ký tự.');
+      setPasswordError(t('settings.errPasswordShort'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError('Mật khẩu xác nhận không khớp với mật khẩu mới.');
+      setPasswordError(t('settings.errPasswordMismatch'));
       return;
     }
     if (newPassword === currentPassword) {
-      setPasswordError('Mật khẩu mới phải khác mật khẩu hiện tại.');
+      setPasswordError(t('settings.errPasswordSame'));
       return;
     }
 
@@ -150,72 +326,106 @@ export default function SettingsPage() {
         new_password: newPassword,
         confirm_password: confirmPassword,
       });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setToast({ type: 'success', message: 'Đổi mật khẩu thành công.' });
+      setIsPasswordModalOpen(false);
+      setToast({ type: 'success', message: t('settings.changePasswordSuccess') });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Đổi mật khẩu thất bại.';
-      setPasswordError(msg);
+      setPasswordError(
+        err instanceof Error ? err.message : t('common.errorGeneric')
+      );
     } finally {
       setIsChangingPassword(false);
     }
   };
 
-  // 2. Handle Save Preferences
-  const handleSavePreferences = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // 5. Export All Notes as Markdown (.md)
+  const handleExportNotesMarkdown = async () => {
     try {
-      setIsSavingPrefs(true);
-      const updatedUser = await usersApi.updateMe({ preferences: prefs });
-      updateUserState(updatedUser);
-      setToast({ type: 'success', message: 'Đã lưu tùy chọn học tập & AI.' });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Không thể lưu tùy chọn.';
-      setToast({ type: 'error', message: msg });
-    } finally {
-      setIsSavingPrefs(false);
-    }
-  };
+      setIsExportingNotes(true);
+      const allNotes = await notesApi.list();
+      if (!allNotes || allNotes.length === 0) {
+        setToast({ type: 'error', message: t('settings.exportNotesEmpty') });
+        return;
+      }
 
-  // 3. Handle Export Data (JSON)
-  const handleExportData = async () => {
-    try {
-      setIsExporting(true);
-      const data = await usersApi.exportData();
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
-        type: 'application/json',
+      const exportDate = new Date().toISOString().slice(0, 10);
+      const header = `# DocuNest — ${lang === 'en' ? 'Study Notes Export' : 'Tổng hợp ghi chú học tập'}\n\n- **User:** ${user?.name} (@${user?.username})\n- **Exported:** ${exportDate}\n- **Total notes:** ${allNotes.length}\n\n---\n\n`;
+
+      const sections = allNotes.map((note, idx) => {
+        const metaParts: string[] = [];
+        if (note.subjectTitle) metaParts.push(note.subjectTitle);
+        if (note.documentTitle) metaParts.push(note.documentTitle);
+        if (note.updatedAt) {
+          metaParts.push(
+            new Date(note.updatedAt).toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN')
+          );
+        }
+        const metaLine = metaParts.length > 0 ? `> ${metaParts.join(' · ')}\n\n` : '';
+        const title =
+          note.title?.trim() || `${lang === 'en' ? 'Note' : 'Ghi chú'} #${idx + 1}`;
+        return `## ${idx + 1}. ${title}\n\n${metaLine}${note.content?.trim() || ''}\n`;
       });
+
+      const markdown = header + sections.join('\n---\n\n');
+      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const dateStr = new Date().toISOString().slice(0, 10);
       a.href = url;
-      a.download = `docunest-backup-${dateStr}.json`;
+      a.download = `docunest-notes-${exportDate}.md`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setToast({ type: 'success', message: 'Đã xuất tệp sao lưu toàn bộ dữ liệu học tập.' });
+
+      setToast({
+        type: 'success',
+        message: t('settings.exportNotesSuccess', { count: allNotes.length }),
+      });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Không thể xuất dữ liệu.';
-      setToast({ type: 'error', message: msg });
+      setToast({
+        type: 'error',
+        message: err instanceof Error ? err.message : t('common.errorGeneric'),
+      });
     } finally {
-      setIsExporting(false);
+      setIsExportingNotes(false);
     }
   };
 
-  // 4. Handle Delete Account
+  // 6. Clear All Q&A History
+  const handleClearAllChat = async () => {
+    try {
+      setIsClearingChat(true);
+      await aiApi.clearChatMessages();
+      setIsClearChatModalOpen(false);
+      setToast({ type: 'success', message: t('settings.clearChatSuccess') });
+    } catch (err: unknown) {
+      setToast({
+        type: 'error',
+        message: err instanceof Error ? err.message : t('common.errorGeneric'),
+      });
+    } finally {
+      setIsClearingChat(false);
+    }
+  };
+
+  // 7. Delete Account
+  const openDeleteAccountModal = () => {
+    setDeleteEmailConfirm('');
+    setDeletePassword('');
+    setDeleteError(null);
+    setIsDeleteModalOpen(true);
+  };
+
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setDeleteError(null);
 
     if (!user) return;
     if (deleteEmailConfirm.trim().toLowerCase() !== user.email.toLowerCase()) {
-      setDeleteError('Địa chỉ email xác nhận không khớp với tài khoản hiện tại.');
+      setDeleteError(t('settings.errDeleteEmailMismatch'));
       return;
     }
     if (!deletePassword) {
-      setDeleteError('Vui lòng nhập mật khẩu để xác nhận xóa tài khoản.');
+      setDeleteError(t('settings.errDeletePasswordEmpty'));
       return;
     }
 
@@ -225,26 +435,46 @@ export default function SettingsPage() {
       setIsDeleteModalOpen(false);
       logout();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Không thể xóa tài khoản.';
-      setDeleteError(msg);
+      setDeleteError(
+        err instanceof Error ? err.message : t('common.errorGeneric')
+      );
     } finally {
       setIsDeletingAccount(false);
     }
   };
 
-  const prefsChanged =
-    user &&
-    (prefs.ai_language !== (user.preferences?.ai_language || 'vi') ||
-      prefs.summary_detail !== (user.preferences?.summary_detail || 'standard') ||
-      prefs.default_quiz_count !== (user.preferences?.default_quiz_count || 10));
-
   if (isAuthLoading || !user) {
     return (
-      <div className="min-h-screen bg-canvas flex items-center justify-center">
-        <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-[#F4F7FB] dark:bg-zinc-950 flex items-center justify-center">
+        <div className="w-5 h-5 border-2 border-zinc-900 dark:border-zinc-100 border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
+
+  const navItems: Array<{
+    id: SettingsTab;
+    label: string;
+    icon: React.ComponentType<{ size?: number; className?: string }>;
+  }> = [
+    { id: 'general', label: t('settings.navGeneral'), icon: SlidersHorizontal },
+    { id: 'sharing', label: t('settings.navSharing'), icon: Share2 },
+    { id: 'account', label: t('settings.navAccount'), icon: Shield },
+  ];
+
+  const themeOptions: Array<{
+    value: ThemePreference;
+    label: string;
+    icon: React.ComponentType<{ size?: number; className?: string }>;
+  }> = [
+    { value: 'light', label: t('settings.themeLight'), icon: Sun },
+    { value: 'dark', label: t('settings.themeDark'), icon: Moon },
+    { value: 'system', label: t('settings.themeSystem'), icon: Monitor },
+  ];
+
+  const langOptions: Array<{ value: Language; label: string }> = [
+    { value: 'vi', label: t('settings.langViNative') },
+    { value: 'en', label: t('settings.langEnNative') },
+  ];
 
   return (
     <div className="dms-app-layout">
@@ -266,504 +496,781 @@ export default function SettingsPage() {
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
             <div
-              className={`flex items-center gap-2.5 px-4 py-3 rounded-lg border text-xs font-medium shadow-md bg-surface ${
+              className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border text-sm font-medium shadow-md bg-white dark:bg-zinc-900 ${
                 toast.type === 'success'
-                  ? 'border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                  : 'border-rose-500/30 text-rose-600 dark:text-rose-400'
+                  ? 'border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100'
+                  : 'border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400'
               }`}
             >
               {toast.type === 'success' ? (
-                <CheckCircle2 size={15} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 size={16} className="shrink-0 text-zinc-700 dark:text-zinc-300" />
               ) : (
-                <AlertCircle size={15} className="shrink-0 text-rose-500" />
+                <AlertCircle size={16} className="shrink-0 text-red-500" />
               )}
               <span>{toast.message}</span>
               <button
                 type="button"
                 onClick={() => setToast(null)}
-                className="ml-2 text-text-muted hover:text-text-primary cursor-pointer"
+                className="ml-2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             </div>
           </div>
         )}
 
-        <div className="dms-content-wrapper">
-          <main className="dms-main-view">
-            <div className="max-w-3xl mx-auto w-full py-2 space-y-6 pb-16 shrink-0">
-              {/* Page Heading */}
-              <div className="flex items-start justify-between gap-4 border-b border-border-subtle pb-5">
-                <div>
-                  <h1 className="text-xl font-semibold tracking-tight text-text-primary">
-                    {t('settings.pageTitle')}
-                  </h1>
-                  <p className="text-xs text-text-muted mt-1">
-                    {t('settings.pageSubtitle')}
-                  </p>
-                </div>
-                <Link
-                  href="/profile"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default bg-surface text-xs font-medium text-text-primary hover:bg-surface-hover transition-colors shrink-0"
-                >
-                  <UserIcon size={14} />
-                  <span>{t('settings.profileLink')}</span>
-                </Link>
+        <div className="dms-content-wrapper bg-[#F4F7FB] dark:bg-zinc-950">
+          <main className="flex-1 min-w-0 w-full overflow-y-auto bg-[#F4F7FB] dark:bg-zinc-950">
+            <div className="w-full max-w-none px-6 lg:px-8 py-6 space-y-8">
+              {/* Top Page Heading */}
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+                  {t('settings.pageTitle')}
+                </h1>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+                  {t('settings.pageSubtitle')}
+                </p>
               </div>
 
-              {/* Quick anchor tabs */}
-              <nav className="flex flex-wrap items-center gap-2">
-                <a
-                  href="#security"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-text-primary bg-surface border border-border-default hover:bg-surface-hover transition-colors"
-                >
-                  <Shield size={13} className="text-text-muted" />
-                  <span>{t('settings.tabSecurity')}</span>
-                </a>
-                <a
-                  href="#preferences"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-text-primary bg-surface border border-border-default hover:bg-surface-hover transition-colors"
-                >
-                  <Sparkles size={13} className="text-text-muted" />
-                  <span>{t('settings.tabPreferences')}</span>
-                </a>
-                <a
-                  href="#danger-zone"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-rose-600 dark:text-rose-400 bg-surface border border-rose-500/30 hover:bg-rose-500/10 transition-colors"
-                >
-                  <AlertTriangle size={13} />
-                  <span>{t('settings.tabDanger')}</span>
-                </a>
-              </nav>
-
-              {/* =================================================================
-                  SECTION 1: BẢO MẬT & MẬT KHẨU
-                 ================================================================= */}
-              <section
-                id="security"
-                className="bg-surface border border-border-default rounded-xl divide-y divide-border-subtle scroll-mt-6"
-              >
-                <div className="p-6 pb-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Shield size={16} className="text-primary" />
-                      <h2 className="text-sm font-semibold text-text-primary">
-                        {t('settings.tabSecurity')}
-                      </h2>
-                    </div>
-                    <Link
-                      href="/forgot-password"
-                      className="text-xs font-medium text-primary hover:underline"
-                    >
-                      {t('auth.forgotPassword')}
-                    </Link>
-                  </div>
-                  <p className="text-xs text-text-muted mt-1">
-                    {t('settings.securityDesc')}
-                  </p>
-                </div>
-
-                <form onSubmit={handleChangePassword}>
-                  <div className="p-6 space-y-4">
-                    {passwordError && (
-                      <div className="p-3 rounded-md bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
-                        <AlertCircle size={14} className="shrink-0" />
-                        <span>{passwordError}</span>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                        {t('settings.currentPassword')}
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={showCurrentPw ? 'text' : 'password'}
-                          value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
-                          placeholder={t('settings.currentPasswordPlaceholder')}
-                          className="h-10 w-full pl-3 pr-10 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
-                        />
+              {/* 2-Column Full-Width Settings Layout */}
+              <div className="flex flex-col md:flex-row items-start gap-8 w-full">
+                {/* Left Column: 3-item Category Menu */}
+                <aside className="w-full md:w-64 shrink-0">
+                  <nav className="flex md:flex-col gap-1.5 overflow-x-auto md:overflow-visible pb-1 md:pb-0">
+                    {navItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
                         <button
+                          key={item.id}
                           type="button"
-                          onClick={() => setShowCurrentPw(!showCurrentPw)}
-                          tabIndex={-1}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
+                          onClick={() => setActiveTab(item.id)}
+                          className={`px-4 py-3 rounded-xl text-sm font-medium flex items-center gap-3 text-left whitespace-nowrap transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-zinc-200/75 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100'
+                              : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-200/40 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-800/50'
+                          }`}
                         >
-                          {showCurrentPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                          {t('settings.newPassword')}
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showNewPw ? 'text' : 'password'}
-                            value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
-                            placeholder={t('auth.passwordPlaceholder')}
-                            className="h-10 w-full pl-3 pr-10 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+                          <Icon
+                            size={18}
+                            className={
+                              isActive
+                                ? 'text-zinc-900 dark:text-zinc-100 shrink-0'
+                                : 'text-zinc-400 dark:text-zinc-500 shrink-0'
+                            }
                           />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </aside>
+
+                {/* Right Column: Full-Width Elevated Crisp Card Container */}
+                <div className="flex-1 min-w-0 w-full bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/[0.06] rounded-2xl p-6 md:p-8 shadow-sm">
+                  {/* =========================================================
+                      TAB 1: CHUNG & GIAO DIỆN
+                     ========================================================= */}
+                  {activeTab === 'general' && (
+                    <div>
+                      <div className="pb-5 border-b border-zinc-200/70 dark:border-white/[0.06]">
+                        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                          {t('settings.navGeneral')}
+                        </h2>
+                        <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+                          {t('settings.generalDesc')}
+                        </p>
+                      </div>
+
+                      <div className="divide-y divide-zinc-200/70 dark:divide-white/[0.06]">
+                        {/* 1. Display Theme */}
+                        <div className="py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                          <div className="min-w-0">
+                            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                              {t('settings.themeLabel')}
+                            </p>
+                            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                              {t('settings.themeDesc')}
+                            </p>
+                          </div>
+
+                          <div className="inline-flex items-center p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 shrink-0 self-start sm:self-auto">
+                            {themeOptions.map((opt) => {
+                              const Icon = opt.icon;
+                              const active = themePreference === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => setThemePreference(opt.value)}
+                                  className={`px-4 py-2 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-all cursor-pointer ${
+                                    active
+                                      ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100'
+                                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                                  }`}
+                                >
+                                  <Icon size={15} />
+                                  <span>{opt.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 2. Interface Language */}
+                        <div className="py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                          <div className="min-w-0">
+                            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                              {t('settings.interfaceLangLabel')}
+                            </p>
+                            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                              {t('settings.interfaceLangDesc')}
+                            </p>
+                          </div>
+
+                          <div className="inline-flex items-center p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 shrink-0 self-start sm:self-auto">
+                            {langOptions.map((opt) => {
+                              const active = lang === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => setLang(opt.value)}
+                                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+                                    active
+                                      ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100'
+                                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 3. Cursor Effect Switch */}
+                        <div className="py-6 flex items-center justify-between gap-6">
+                          <div className="min-w-0">
+                            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                              {t('settings.cursorEffectLabel')}
+                            </p>
+                            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                              {t('settings.cursorEffectDesc')}
+                            </p>
+                          </div>
+
                           <button
                             type="button"
-                            onClick={() => setShowNewPw(!showNewPw)}
-                            tabIndex={-1}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
+                            role="switch"
+                            aria-checked={cursorEnabled}
+                            onClick={handleToggleCursorEffect}
+                            className={`relative inline-flex h-6 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 cursor-pointer ${
+                              cursorEnabled
+                                ? 'bg-zinc-900 dark:bg-zinc-100'
+                                : 'bg-zinc-200 dark:bg-zinc-700'
+                            }`}
                           >
-                            {showNewPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                            <span
+                              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white dark:bg-zinc-950 shadow-sm transform transition-transform duration-200 ${
+                                cursorEnabled ? 'translate-x-6' : 'translate-x-0'
+                              }`}
+                            />
                           </button>
                         </div>
                       </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                          {t('settings.confirmNewPassword')}
-                        </label>
-                        <input
-                          type={showNewPw ? 'text' : 'password'}
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder={t('auth.confirmPasswordPlaceholder')}
-                          className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
-                        />
-                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  <div className="px-6 py-3.5 bg-canvas/60 border-t border-border-subtle flex items-center justify-end rounded-b-xl">
-                    <button
-                      type="submit"
-                      disabled={
-                        isChangingPassword ||
-                        !currentPassword ||
-                        !newPassword ||
-                        !confirmPassword
-                      }
-                      className="btn btn-primary h-9 px-4 text-xs font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      {isChangingPassword && (
-                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      )}
-                      <span>{isChangingPassword ? t('settings.changingPassword') : t('settings.changePasswordBtn')}</span>
-                    </button>
-                  </div>
-                </form>
-              </section>
-
-              {/* =================================================================
-                  SECTION 2: TÙY CHỌN HỌC TẬP & AI (PREFERENCES)
-                 ================================================================= */}
-              <section
-                id="preferences"
-                className="bg-surface border border-border-default rounded-xl divide-y divide-border-subtle scroll-mt-6"
-              >
-                <div className="p-6 pb-4">
-                  <div className="flex items-center gap-2">
-                    <Sparkles size={16} className="text-primary" />
-                    <h2 className="text-sm font-semibold text-text-primary">
-                      {t('settings.tabPreferences')}
-                    </h2>
-                  </div>
-                  <p className="text-xs text-text-muted mt-1">
-                    {t('settings.prefsDesc')}
-                  </p>
-                </div>
-
-                <form onSubmit={handleSavePreferences}>
-                  <div className="p-6 space-y-6">
-                    {/* AI Language */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-text-primary">
-                          {t('settings.aiLangLabel')}
-                        </label>
-                        <p className="text-[11px] text-text-muted mt-0.5">
-                          {t('settings.aiLangDesc')}
+                  {/* =========================================================
+                      TAB 2: CHIA SẺ & QUYỀN RIÊNG TƯ
+                     ========================================================= */}
+                  {activeTab === 'sharing' && (
+                    <div>
+                      <div className="pb-5 border-b border-zinc-200/70 dark:border-white/[0.06]">
+                        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                          {t('settings.navSharing')}
+                        </h2>
+                        <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+                          {t('settings.sharingDesc')}
                         </p>
                       </div>
-                      <div className="inline-flex rounded-lg border border-border-default p-0.5 bg-canvas self-start">
-                        <button
-                          type="button"
-                          onClick={() => setPrefs((p) => ({ ...p, ai_language: 'vi' }))}
-                          className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                            prefs.ai_language === 'vi'
-                              ? 'bg-surface text-text-primary shadow-2xs border border-border-subtle'
-                              : 'text-text-muted hover:text-text-primary'
-                          }`}
-                        >
-                          {t('settings.langVi')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPrefs((p) => ({ ...p, ai_language: 'en' }))}
-                          className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                            prefs.ai_language === 'en'
-                              ? 'bg-surface text-text-primary shadow-2xs border border-border-subtle'
-                              : 'text-text-muted hover:text-text-primary'
-                          }`}
-                        >
-                          {t('settings.langEn')}
-                        </button>
-                      </div>
-                    </div>
 
-                    {/* Summary Detail Level */}
-                    <div className="space-y-2.5">
-                      <div>
-                        <label className="block text-xs font-semibold text-text-primary">
-                          {t('settings.summaryDetailLabel')}
-                        </label>
-                        <p className="text-[11px] text-text-muted mt-0.5">
-                          {t('settings.summaryDetailDesc')}
-                        </p>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        {SUMMARY_DETAIL_OPTIONS.map((opt) => {
-                          const active = prefs.summary_detail === opt.value;
-                          const labelKey =
-                            opt.value === 'concise'
-                              ? 'settings.detailConcise'
-                              : opt.value === 'detailed'
-                              ? 'settings.detailDetailed'
-                              : 'settings.detailStandard';
-                          const descKey = `${labelKey}Desc`;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() =>
-                                setPrefs((p) => ({ ...p, summary_detail: opt.value }))
-                              }
-                              className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
-                                active
-                                  ? 'border-primary bg-primary-subtle/50 ring-1 ring-primary'
-                                  : 'border-border-default bg-canvas hover:bg-surface-hover'
-                              }`}
-                            >
-                              <div className="text-xs font-semibold text-text-primary">
-                                {t(labelKey)}
+                      <div className="divide-y divide-zinc-200/70 dark:divide-white/[0.06]">
+                        {/* 1. Username Row */}
+                        <div className="py-6 space-y-3.5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2.5 flex-wrap">
+                                <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                                  {t('settings.usernameLabel')}
+                                </p>
+                                <span className="px-2.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/80 dark:border-white/[0.08] font-mono text-sm text-zinc-800 dark:text-zinc-200">
+                                  @{user.username}
+                                </span>
                               </div>
-                              <p className="text-[11px] text-text-muted mt-1 leading-relaxed">
-                                {t(descKey)}
+                              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                                {t('settings.usernameDesc')}
                               </p>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                            </div>
 
-                    {/* Default Quiz Count */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-text-primary">
-                          {t('settings.defaultQuizLabel')}
-                        </label>
-                        <p className="text-[11px] text-text-muted mt-0.5">
-                          {t('settings.defaultQuizDesc')}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {QUIZ_COUNT_OPTIONS.map((count) => {
-                          const active = prefs.default_quiz_count === count;
-                          return (
-                            <button
-                              key={count}
-                              type="button"
-                              onClick={() =>
-                                setPrefs((p) => ({ ...p, default_quiz_count: count }))
-                              }
-                              className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                                active
-                                  ? 'border-primary bg-primary text-white'
-                                  : 'border-border-default bg-canvas text-text-secondary hover:text-text-primary'
-                              }`}
+                            {!isEditingUsername && (
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={handleCopyUsername}
+                                  className={SECONDARY_BTN_CLASS}
+                                >
+                                  {copiedUsername ? (
+                                    <Check size={15} />
+                                  ) : (
+                                    <Copy size={15} />
+                                  )}
+                                  <span>
+                                    {copiedUsername
+                                      ? t('settings.copiedUsername')
+                                      : t('settings.copyUsername')}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleOpenUsernameEditor}
+                                  className={SECONDARY_BTN_CLASS}
+                                >
+                                  {t('settings.changeUsernameBtn')}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Inline Username Editor */}
+                          {isEditingUsername && (
+                            <form
+                              onSubmit={handleSaveUsername}
+                              className="pt-1 space-y-2"
                             >
-                              {count} {t('common.questions')}
-                            </button>
-                          );
-                        })}
+                              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                                <div className="h-10 flex-1 max-w-xs flex items-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 overflow-hidden focus-within:border-zinc-900 dark:focus-within:border-zinc-300 transition-colors">
+                                  <span className="pl-3.5 pr-1 text-sm font-mono text-zinc-400 select-none">
+                                    @
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={usernameDraft}
+                                    maxLength={24}
+                                    spellCheck={false}
+                                    autoFocus
+                                    onChange={(e) =>
+                                      setUsernameDraft(
+                                        e.target.value.replace(/^@+/, '').toLowerCase()
+                                      )
+                                    }
+                                    className="flex-1 min-w-0 h-full pr-3.5 text-sm font-mono text-zinc-900 dark:text-zinc-100 bg-transparent focus:outline-none"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="submit"
+                                    disabled={isSavingUsername}
+                                    className={PRIMARY_BTN_CLASS}
+                                  >
+                                    {isSavingUsername ? t('common.saving') : t('common.save')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingUsername}
+                                    onClick={() => {
+                                      setIsEditingUsername(false);
+                                      setUsernameError(null);
+                                    }}
+                                    className={SECONDARY_BTN_CLASS}
+                                  >
+                                    {t('common.cancel')}
+                                  </button>
+                                </div>
+                              </div>
+                              {usernameError ? (
+                                <p className="text-xs text-red-600 dark:text-red-400">
+                                  {usernameError}
+                                </p>
+                              ) : (
+                                <p className="text-xs text-zinc-400 dark:text-zinc-500">
+                                  {t('settings.usernameRule')}
+                                </p>
+                              )}
+                            </form>
+                          )}
+                        </div>
+
+                        {/* 2. Default Share Permission */}
+                        <div className="py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                          <div className="min-w-0">
+                            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                              {t('settings.defaultPermLabel')}
+                            </p>
+                            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                              {t('settings.defaultPermDesc')}
+                            </p>
+                          </div>
+
+                          <div className="inline-flex items-center p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 shrink-0 self-start sm:self-auto">
+                            {(
+                              [
+                                { value: 'learner', label: t('settings.permLearner') },
+                                { value: 'viewer', label: t('settings.permViewer') },
+                              ] as const
+                            ).map((opt) => {
+                              const active = defaultSharePerm === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  disabled={isSavingPrivacy}
+                                  onClick={() => handleChangeDefaultSharePerm(opt.value)}
+                                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer disabled:opacity-50 ${
+                                    active
+                                      ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100'
+                                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 3. Allow Discovery via Username */}
+                        <div className="py-6 flex items-center justify-between gap-6">
+                          <div className="min-w-0">
+                            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                              {t('settings.allowSearchLabel')}
+                            </p>
+                            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                              {t('settings.allowSearchDesc')}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={allowUsernameSearch}
+                            disabled={isSavingPrivacy}
+                            onClick={handleToggleAllowSearch}
+                            className={`relative inline-flex h-6 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 cursor-pointer disabled:opacity-50 ${
+                              allowUsernameSearch
+                                ? 'bg-zinc-900 dark:bg-zinc-100'
+                                : 'bg-zinc-200 dark:bg-zinc-700'
+                            }`}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white dark:bg-zinc-950 shadow-sm transform transition-transform duration-200 ${
+                                allowUsernameSearch ? 'translate-x-6' : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
-                  <div className="px-6 py-3.5 bg-canvas/60 border-t border-border-subtle flex items-center justify-end rounded-b-xl">
-                    <button
-                      type="submit"
-                      disabled={isSavingPrefs || !prefsChanged}
-                      className="btn btn-primary h-9 px-4 text-xs font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      {isSavingPrefs && (
-                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      )}
-                      <span>{isSavingPrefs ? t('common.saving') : t('settings.savePrefsBtn')}</span>
-                    </button>
-                  </div>
-                </form>
-              </section>
+                  {/* =========================================================
+                      TAB 3: TÀI KHOẢN & DỮ LIỆU
+                     ========================================================= */}
+                  {activeTab === 'account' && (
+                    <div className="space-y-8">
+                      <div>
+                        <div className="pb-5 border-b border-zinc-200/70 dark:border-white/[0.06]">
+                          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                            {t('settings.navAccount')}
+                          </h2>
+                          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+                            {t('settings.accountDesc')}
+                          </p>
+                        </div>
 
-              {/* =================================================================
-                  SECTION 3: QUẢN LÝ DỮ LIỆU & VÙNG NGUY HIỂM
-                 ================================================================= */}
-              <section
-                id="danger-zone"
-                className="bg-surface border border-border-default rounded-xl divide-y divide-border-subtle scroll-mt-6"
-              >
-                <div className="p-6 pb-4">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle size={16} className="text-rose-500" />
-                    <h2 className="text-sm font-semibold text-text-primary">
-                      {t('settings.dangerTitle')}
-                    </h2>
-                  </div>
-                  <p className="text-xs text-text-muted mt-1">
-                    {t('settings.dangerDesc')}
-                  </p>
+                        <div className="divide-y divide-zinc-200/70 dark:divide-white/[0.06]">
+                          {/* 1. Compact Password Row */}
+                          <div className="py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                            <div className="min-w-0">
+                              <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                                {t('settings.passwordRowTitle')}
+                              </p>
+                              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                                {t('settings.passwordRowDesc')}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={openPasswordModal}
+                              className={SECONDARY_BTN_CLASS}
+                            >
+                              <KeyRound size={15} />
+                              <span>{t('settings.changePasswordBtn')}</span>
+                            </button>
+                          </div>
+
+                          {/* 2. Storage & Export All Notes (.md) */}
+                          <div className="py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                            <div className="min-w-0">
+                              <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                                {t('settings.storageRowTitle')}
+                              </p>
+                              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 tabular-nums">
+                                {isLoadingDocs
+                                  ? t('settings.storageLoading')
+                                  : t('settings.storageSummary', {
+                                      count: documents.length,
+                                      size: formatStorageBytes(totalStorageBytes),
+                                    })}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isExportingNotes}
+                              onClick={handleExportNotesMarkdown}
+                              className={SECONDARY_BTN_CLASS}
+                            >
+                              <Download size={15} />
+                              <span>
+                                {isExportingNotes
+                                  ? t('settings.exportingNotes')
+                                  : t('settings.exportNotesBtn')}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 3. Danger Zone */}
+                      <div className="space-y-3">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-red-600 dark:text-red-400">
+                          {t('settings.dangerZoneHeading')}
+                        </h3>
+                        <div className="rounded-xl border border-red-200 dark:border-red-900/50 divide-y divide-red-200/70 dark:divide-red-900/40 bg-red-50/20 dark:bg-red-950/10">
+                          {/* Clear All Q&A History */}
+                          <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                            <div className="min-w-0">
+                              <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                                {t('settings.clearChatTitle')}
+                              </p>
+                              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                                {t('settings.clearChatDesc')}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setIsClearChatModalOpen(true)}
+                              className={DANGER_OUTLINE_BTN_CLASS}
+                            >
+                              <Trash2 size={15} />
+                              <span>{t('settings.clearChatBtn')}</span>
+                            </button>
+                          </div>
+
+                          {/* Delete Account */}
+                          <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                            <div className="min-w-0">
+                              <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                                {t('settings.deleteAccountTitle')}
+                              </p>
+                              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                                {t('settings.deleteAccountDesc')}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={openDeleteAccountModal}
+                              className={DANGER_OUTLINE_BTN_CLASS}
+                            >
+                              <Trash2 size={15} />
+                              <span>{t('settings.deleteAccountBtn')}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
-
-                {/* Export Data */}
-                <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h3 className="text-xs font-semibold text-text-primary">
-                      {t('settings.exportTitle')}
-                    </h3>
-                    <p className="text-[11px] text-text-muted mt-0.5">
-                      {t('settings.exportDesc')}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleExportData}
-                    disabled={isExporting}
-                    className="btn btn-secondary h-9 px-3.5 text-xs font-medium inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50"
-                  >
-                    {isExporting ? (
-                      <div className="w-3.5 h-3.5 border-2 border-text-muted border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <Download size={14} />
-                    )}
-                    <span>{isExporting ? t('settings.exporting') : t('settings.exportBtn')}</span>
-                  </button>
-                </div>
-
-                {/* Delete Account */}
-                <div className="p-6 bg-rose-500/[0.04] flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-b-xl">
-                  <div>
-                    <h3 className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-                      {t('settings.deleteAccountTitle')}
-                    </h3>
-                    <p className="text-[11px] text-text-secondary mt-0.5">
-                      {t('settings.deleteAccountDesc')}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteEmailConfirm('');
-                      setDeletePassword('');
-                      setDeleteError(null);
-                      setIsDeleteModalOpen(true);
-                    }}
-                    className="h-9 px-3.5 rounded-lg border border-rose-500/40 bg-surface hover:bg-rose-600 hover:text-white hover:border-rose-600 text-xs font-medium text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                  >
-                    <Trash2 size={14} />
-                    <span>{t('settings.deleteAccountBtn')}</span>
-                  </button>
-                </div>
-              </section>
+              </div>
             </div>
           </main>
         </div>
       </div>
 
-      {/* Delete Account Confirmation Modal */}
-      {isDeleteModalOpen && (
+      {/* =====================================================================
+          MODAL 1: ĐỔI MẬT KHẨU
+         ===================================================================== */}
+      {isPasswordModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
-          onClick={() => !isDeletingAccount && setIsDeleteModalOpen(false)}
+          onClick={() => {
+            if (!isChangingPassword) setIsPasswordModalOpen(false);
+          }}
         >
           <div
-            className="w-full max-w-md bg-surface border border-border-default rounded-xl shadow-xl overflow-hidden"
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between">
-              <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
-                <AlertTriangle size={16} />
-                <h3 className="text-sm font-semibold">Xác nhận xóa tài khoản</h3>
-              </div>
+            <div className="px-6 py-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                {t('settings.changePasswordModalTitle')}
+              </h3>
               <button
                 type="button"
-                disabled={isDeletingAccount}
-                onClick={() => setIsDeleteModalOpen(false)}
-                className="text-text-muted hover:text-text-primary cursor-pointer"
+                disabled={isChangingPassword}
+                onClick={() => setIsPasswordModalOpen(false)}
+                className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
               >
-                <X size={16} />
+                <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleDeleteAccount}>
-              <div className="p-5 space-y-4">
-                <p className="text-xs text-text-secondary leading-relaxed">
-                  Tất cả dữ liệu của tài khoản{' '}
-                  <strong className="font-semibold text-text-primary">{user.email}</strong>{' '}
-                  (bao gồm toàn bộ môn học, tài liệu, bản tóm tắt, Quiz và lịch sử hỏi đáp) sẽ bị xóa vĩnh viễn và không thể khôi phục.
-                </p>
-
-                {deleteError && (
-                  <div className="p-3 rounded-md bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400">
-                    {deleteError}
+            <form onSubmit={handleChangePassword}>
+              <div className="p-6 space-y-4">
+                {passwordError && (
+                  <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
+                    <AlertCircle size={15} className="shrink-0" />
+                    <span>{passwordError}</span>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                    Nhập lại email của bạn để xác nhận
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                    {t('settings.currentPassword')}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showCurrentPw ? 'text' : 'password'}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder={t('settings.currentPasswordPlaceholder')}
+                      autoFocus
+                      className="h-10 w-full pl-3.5 pr-10 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg placeholder:text-zinc-400 focus:outline-none focus:bg-white dark:focus:bg-zinc-900 focus:border-zinc-900 dark:focus:border-zinc-300 transition-colors"
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowCurrentPw(!showCurrentPw)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showCurrentPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                    {t('settings.newPassword')}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showNewPw ? 'text' : 'password'}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder={t('auth.passwordPlaceholder')}
+                      className="h-10 w-full pl-3.5 pr-10 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg placeholder:text-zinc-400 focus:outline-none focus:bg-white dark:focus:bg-zinc-900 focus:border-zinc-900 dark:focus:border-zinc-300 transition-colors"
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowNewPw(!showNewPw)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showNewPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                    {t('settings.confirmNewPassword')}
+                  </label>
+                  <input
+                    type={showNewPw ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder={t('auth.confirmPasswordPlaceholder')}
+                    className="h-10 w-full px-3.5 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg placeholder:text-zinc-400 focus:outline-none focus:bg-white dark:focus:bg-zinc-900 focus:border-zinc-900 dark:focus:border-zinc-300 transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div className="px-6 py-4 bg-zinc-50/70 dark:bg-zinc-950/60 border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={isChangingPassword}
+                  onClick={() => setIsPasswordModalOpen(false)}
+                  className={SECONDARY_BTN_CLASS}
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isChangingPassword ||
+                    !currentPassword ||
+                    !newPassword ||
+                    !confirmPassword
+                  }
+                  className={PRIMARY_BTN_CLASS}
+                >
+                  {isChangingPassword
+                    ? t('settings.changingPassword')
+                    : t('settings.confirmChangePasswordBtn')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL 2: XÁC NHẬN XÓA LỊCH SỬ HỎI ĐÁP
+         ===================================================================== */}
+      {isClearChatModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!isClearingChat) setIsClearChatModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                {t('settings.clearChatModalTitle')}
+              </h3>
+              <button
+                type="button"
+                disabled={isClearingChat}
+                onClick={() => setIsClearChatModalOpen(false)}
+                className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6">
+              <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                {t('settings.clearChatModalDesc')}
+              </p>
+            </div>
+
+            <div className="px-6 py-4 bg-zinc-50/70 dark:bg-zinc-950/60 border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isClearingChat}
+                onClick={() => setIsClearChatModalOpen(false)}
+                className={SECONDARY_BTN_CLASS}
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={isClearingChat}
+                onClick={handleClearAllChat}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isClearingChat
+                  ? t('settings.clearingChat')
+                  : t('settings.clearChatConfirmBtn')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL 3: XÁC NHẬN XÓA TÀI KHOẢN
+         ===================================================================== */}
+      {isDeleteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!isDeletingAccount) setIsDeleteModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-red-600 dark:text-red-400">
+                {t('settings.deleteConfirmTitle')}
+              </h3>
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={() => setIsDeleteModalOpen(false)}
+                className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleDeleteAccount}>
+              <div className="p-6 space-y-4">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  {t('settings.deleteConfirmDesc', { email: user.email })}
+                </p>
+
+                {deleteError && (
+                  <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
+                    <AlertCircle size={15} className="shrink-0" />
+                    <span>{deleteError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                    {t('settings.deleteEmailLabel')}
                   </label>
                   <input
                     type="email"
                     value={deleteEmailConfirm}
                     onChange={(e) => setDeleteEmailConfirm(e.target.value)}
                     placeholder={user.email}
-                    className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
                     autoFocus
+                    className="h-10 w-full px-3.5 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg placeholder:text-zinc-400 focus:outline-none focus:bg-white dark:focus:bg-zinc-900 focus:border-zinc-900 dark:focus:border-zinc-300 transition-colors"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                    Nhập mật khẩu hiện tại
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1.5">
+                    {t('settings.deletePasswordLabel')}
                   </label>
                   <input
                     type="password"
                     value={deletePassword}
                     onChange={(e) => setDeletePassword(e.target.value)}
                     placeholder="••••••••"
-                    className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:bg-surface focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+                    className="h-10 w-full px-3.5 text-sm text-zinc-900 dark:text-zinc-100 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg placeholder:text-zinc-400 focus:outline-none focus:bg-white dark:focus:bg-zinc-900 focus:border-zinc-900 dark:focus:border-zinc-300 transition-colors"
                   />
                 </div>
               </div>
 
-              <div className="px-5 py-3.5 bg-canvas border-t border-border-subtle flex items-center justify-end gap-2">
+              <div className="px-6 py-4 bg-zinc-50/70 dark:bg-zinc-950/60 border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   disabled={isDeletingAccount}
                   onClick={() => setIsDeleteModalOpen(false)}
-                  className="btn btn-secondary h-9 px-3.5 text-xs font-medium cursor-pointer disabled:opacity-50"
+                  className={SECONDARY_BTN_CLASS}
                 >
-                  Hủy
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
-                  disabled={isDeletingAccount || !deleteEmailConfirm || !deletePassword}
-                  className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  disabled={
+                    isDeletingAccount || !deleteEmailConfirm || !deletePassword
+                  }
+                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  {isDeletingAccount && (
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  )}
-                  <span>{isDeletingAccount ? 'Đang xóa...' : 'Xóa vĩnh viễn'}</span>
+                  {isDeletingAccount
+                    ? t('settings.deletingAccount')
+                    : t('settings.deletePermanentBtn')}
                 </button>
               </div>
             </form>

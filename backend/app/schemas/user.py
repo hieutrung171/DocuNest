@@ -10,6 +10,8 @@ class UserPreferences(BaseModel):
     ai_language: Literal["vi", "en"] = "vi"
     summary_detail: Literal["concise", "standard", "detailed"] = "standard"
     default_quiz_count: Literal[5, 10, 15, 20] = 10
+    default_share_permission: Literal["viewer", "learner"] = "learner"
+    allow_username_search: bool = True
 
 
 class UserUpdate(BaseModel):
@@ -74,6 +76,7 @@ class UserStatsResponse(BaseModel):
     total_documents: int = 0
     total_quizzes: int = 0
     total_flashcards: int = 0
+    total_mock_exams: int = 0
 
 
 class MessageResponse(BaseModel):

@@ -462,6 +462,54 @@ QUY TẮC:
         ) from exc
 
 
+def generate_general_knowledge_answer(
+    question: str,
+    history: list[dict[str, str]],
+    preferences: dict[str, Any] | None = None,
+    lang_override: str | None = None,
+) -> str:
+    """Trả lời câu hỏi bằng kiến thức chung khi người dùng chủ động yêu cầu (không bịa trích dẫn tài liệu)."""
+    if lang_override == "en":
+        lang = "English"
+    elif lang_override == "vi":
+        lang = "Tiếng Việt"
+    else:
+        lang = _language_label(preferences)
+
+    history_block = "\n".join(
+        f"{'Sinh viên' if h['sender'] == 'user' else 'Trợ lý'}: {h['content']}"
+        for h in history[-4:]
+    )
+
+    prompt = f"""Bạn là trợ lý học tập học thuật của DocuNest. Sinh viên đã chủ động chọn trả lời bằng **kiến thức chung ngoài tài liệu môn học**.
+Hãy trả lời câu hỏi một cách rõ ràng, chính xác, dễ hiểu bằng ngôn ngữ khớp với câu hỏi (mặc định {lang}).
+
+QUY TẮC:
+1. KHÔNG bịa đặt tên tài liệu, tên slide hay số trang trích dẫn (vì đây là câu trả lời từ kiến thức chung).
+2. Đi thẳng vào nội dung chính, trình bày gọn gàng bằng Markdown (tiêu đề in đậm, gạch đầu dòng súc tích, công thức toán bọc trong `$...$`).
+
+=== NGỮ CẢNH HỘI THOẠI GẦN ĐÂY ===
+{history_block or "(Chưa có)"}
+
+=== CÂU HỎI ===
+{question}
+"""
+    try:
+        raw_text, _ = _call_gemini_with_fallback(prompt)
+        return raw_text.strip() or (
+            "Sorry, I could not generate an answer right now."
+            if lang_override == "en"
+            else "Xin lỗi, tôi chưa thể tạo câu trả lời lúc này."
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Lỗi khi gọi Gemini kiến thức chung: {exc}",
+        ) from exc
+
+
 def explain_topic_in_document(
     document_title: str,
     topic: str,

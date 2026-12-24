@@ -21,6 +21,7 @@ class AdminUserItem(BaseModel):
     email: str
     role: Literal["user", "admin"]
     is_active: bool
+    is_root_admin: bool = False
     avatar_url: str | None = None
     avatar_color: str = "#0D9488"
     created_at: datetime

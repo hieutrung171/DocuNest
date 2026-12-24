@@ -230,7 +230,7 @@
 .dms-file-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: 1rem;
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
@@ -364,7 +364,7 @@
   align-items: center;
   gap: var(--space-3);
   padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
+  border-radius: 0.75rem;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
@@ -379,15 +379,15 @@
 }
 
 .nav-item.active {
-  background-color: #f4f4f5;
-  color: #18181b;
-  font-weight: var(--font-weight-medium);
+  background-color: #f0f9ff;
+  color: #0369a1;
+  font-weight: var(--font-weight-semibold);
 }
 
 [data-theme="dark"] .nav-item.active,
 .dark .nav-item.active {
-  background-color: #27272a;
-  color: #f4f4f5;
+  background-color: rgba(14, 165, 233, 0.15);
+  color: #7dd3fc;
 }
 
 /* ==========================================================================

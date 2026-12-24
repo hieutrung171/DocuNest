@@ -13,6 +13,8 @@ DEFAULT_USER_PREFERENCES: dict[str, Any] = {
     "ai_language": "vi",
     "summary_detail": "standard",
     "default_quiz_count": 10,
+    "default_share_permission": "learner",
+    "allow_username_search": True,
 }
 
 

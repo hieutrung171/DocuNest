@@ -23,9 +23,18 @@ from app.schemas.study import (
 router = APIRouter(prefix="/study", tags=["study"])
 
 MIN_SESSION_SAVE_SECONDS = 60
+MIN_INTERACTIONS_FOR_STREAK = 3
 STREAK_THRESHOLD_MINUTES = 5
 STREAK_THRESHOLD_SECONDS = STREAK_THRESHOLD_MINUTES * 60
 VI_DAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+
+
+def _effective_seconds_expr():
+    """Use active_seconds when recorded (> 0), falling back to duration_seconds for legacy rows."""
+    return func.coalesce(
+        func.nullif(StudySession.active_seconds, 0),
+        StudySession.duration_seconds,
+    )
 
 
 def _compute_study_stats(db: Session, user_id: str) -> StudyStatsResponse:
@@ -34,10 +43,13 @@ def _compute_study_stats(db: Session, user_id: str) -> StudyStatsResponse:
     rows = db.execute(
         select(
             StudySession.studied_date,
-            func.coalesce(func.sum(StudySession.duration_seconds), 0),
+            func.coalesce(func.sum(_effective_seconds_expr()), 0),
             func.count(StudySession.id),
         )
-        .where(StudySession.user_id == user_id)
+        .where(
+            StudySession.user_id == user_id,
+            StudySession.streak_qualified.is_(True),
+        )
         .group_by(StudySession.studied_date)
     ).all()
 
@@ -143,6 +155,7 @@ def get_study_calendar(
         select(StudySession)
         .where(
             StudySession.user_id == current_user.id,
+            StudySession.streak_qualified.is_(True),
             StudySession.studied_date >= start_date,
             StudySession.studied_date <= end_date,
         )
@@ -171,7 +184,7 @@ def get_study_calendar(
         if sess.studied_date is None:
             continue
         iso = sess.studied_date.isoformat()
-        secs = int(sess.duration_seconds or 0)
+        secs = int(sess.active_seconds or sess.duration_seconds or 0)
         total_seconds_month += secs
         seconds_by_date[iso] = seconds_by_date.get(iso, 0) + secs
 
@@ -228,13 +241,31 @@ def record_study_session(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> StudySessionSaveResponse:
-    """Ghi nhận một phiên học (chỉ lưu vào DB nếu duration_seconds >= 60 giây)."""
-    if data.duration_seconds < MIN_SESSION_SAVE_SECONDS:
+    """Ghi nhận một phiên học — chỉ tính chuỗi khi có thời gian tập trung và tương tác thật."""
+    raw_active = (
+        data.active_seconds
+        if data.active_seconds is not None
+        else data.duration_seconds
+    )
+    effective_active = (
+        min(raw_active, data.duration_seconds)
+        if data.duration_seconds > 0
+        else raw_active
+    )
+
+    if effective_active < MIN_SESSION_SAVE_SECONDS:
         return StudySessionSaveResponse(
             saved=False,
+            qualified=False,
+            disqualified_reason="too_short",
             session=None,
             stats=_compute_study_stats(db, current_user.id),
         )
+
+    interaction_qualified = (
+        data.interaction_count >= MIN_INTERACTIONS_FOR_STREAK
+        or bool(data.has_substantive_action)
+    )
 
     clean_goal = (data.goal or "").strip()[:500] or None
     clean_completed_goals: list[str] = []
@@ -256,6 +287,10 @@ def record_study_session(
     session_row = StudySession(
         user_id=current_user.id,
         duration_seconds=data.duration_seconds,
+        active_seconds=effective_active,
+        interaction_count=data.interaction_count,
+        has_substantive_action=bool(data.has_substantive_action),
+        streak_qualified=interaction_qualified,
         goal=clean_goal,
         completed_goals=clean_completed_goals,
         document_ids=clean_doc_ids,
@@ -266,7 +301,9 @@ def record_study_session(
     db.refresh(session_row)
 
     return StudySessionSaveResponse(
-        saved=True,
+        saved=interaction_qualified,
+        qualified=interaction_qualified,
+        disqualified_reason=None if interaction_qualified else "insufficient_interaction",
         session=StudySessionResponse.model_validate(session_row),
         stats=_compute_study_stats(db, current_user.id),
     )

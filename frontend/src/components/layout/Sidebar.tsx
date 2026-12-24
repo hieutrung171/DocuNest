@@ -13,10 +13,11 @@ import {
   ChevronRight,
   Sparkles,
   ClipboardCheck,
-  Shield,
+  MoreHorizontal,
   Bot,
   Clock,
   NotebookPen,
+  Shield,
   X,
 } from 'lucide-react';
 import type { Subject } from '@/types';
@@ -24,6 +25,7 @@ import { DocuNestLogo } from '@/components/common/DocuNestLogo';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { documentsApi } from '@/lib/api';
+import { getSubjectColor } from '@/lib/subjectColors';
 
 interface SidebarProps {
   isCollapsed: boolean;
@@ -33,6 +35,7 @@ interface SidebarProps {
   onSelectSubject?: (subjectId: string) => void;
   activeNavTab?: 'home' | 'all' | 'progress';
   onNavTabChange?: (tab: 'home' | 'all' | 'progress') => void;
+  onEditSubject?: (subject: Subject) => void;
   onOpenCreateSubject?: () => void;
   onOpenUploadModal?: () => void;
   isMobileOpen?: boolean;
@@ -47,6 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectSubject,
   activeNavTab = 'home',
   onNavTabChange,
+  onEditSubject,
   onOpenCreateSubject,
   onOpenUploadModal,
   isMobileOpen = false,
@@ -56,6 +60,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const router = useRouter();
   const { user } = useAuth();
   const { t } = useLanguage();
+  const uploadClass = `h-10 rounded-xl bg-gradient-to-b from-slate-800 to-slate-950 hover:from-slate-700 hover:to-slate-900 text-white border border-slate-800/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_rgba(15,23,42,0.14)] active:scale-[0.98] transition-all flex items-center justify-center gap-2 text-[13px] font-semibold tracking-tight group cursor-pointer dark:from-white dark:to-slate-100 dark:hover:from-slate-50 dark:hover:to-slate-200 dark:text-slate-950 dark:border-white/80 dark:shadow-sm ${isCollapsed ? 'w-10 mx-auto px-0' : 'w-full px-3.5'}`;
+  const uploadLabel = (
+    <>
+      <UploadCloud aria-hidden="true" className="w-4 h-4 stroke-[2] shrink-0 group-hover:-translate-y-0.5 transition-transform" />
+      <span className={isCollapsed ? 'sr-only' : undefined}>{t('nav.uploadDocument')}</span>
+    </>
+  );
   const [pendingShareCount, setPendingShareCount] = useState(0);
 
   useEffect(() => {
@@ -159,25 +170,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onOpenUploadModal();
                   onCloseMobile?.();
                 }}
-                className={`w-full rounded-md bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
-                  isCollapsed ? 'h-9 px-2' : 'h-9 px-3 text-xs'
-                }`}
+                className={uploadClass}
                 title={t('nav.uploadDocumentTitle')}
               >
-                <UploadCloud size={15} />
-                {!isCollapsed && <span>{t('nav.uploadDocument')}</span>}
+                {uploadLabel}
               </button>
             ) : (
               <Link
                 href="/dashboard"
                 onClick={onCloseMobile}
-                className={`w-full rounded-md bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer ${
-                  isCollapsed ? 'h-9 px-2' : 'h-9 px-3 text-xs'
-                }`}
+                className={uploadClass}
                 title={t('nav.uploadDocumentTitle')}
               >
-                <UploadCloud size={15} />
-                {!isCollapsed && <span>{t('nav.uploadDocument')}</span>}
+                {uploadLabel}
               </Link>
             )}
           </div>
@@ -199,7 +204,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Home
                   size={16}
                   className={`shrink-0 transition-colors ${
-                    isHomeOverview ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                    isHomeOverview ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                   }`}
                 />
                 {!isCollapsed && <span className="truncate">{t('nav.home')}</span>}
@@ -214,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Home
                   size={16}
                   className={`shrink-0 transition-colors ${
-                    pathname === '/dashboard' ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                    pathname === '/dashboard' ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                   }`}
                 />
                 {!isCollapsed && <span className="truncate">{t('nav.home')}</span>}
@@ -236,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Folder
                   size={16}
                   className={`shrink-0 transition-colors ${
-                    isHomeAll ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                    isHomeAll ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                   }`}
                 />
                 {!isCollapsed && <span className="truncate">{t('nav.allDocuments')}</span>}
@@ -263,18 +268,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Users
                   size={16}
                   className={`transition-colors ${
-                    isShared ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                    isShared ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                   }`}
                 />
                 {isCollapsed && pendingShareCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-teal-500 ring-2 ring-surface" />
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-sky-500 ring-2 ring-surface" />
                 )}
               </span>
               {!isCollapsed && (
                 <>
                   <span className="truncate flex-1">{t('nav.shared')}</span>
                   {pendingShareCount > 0 && (
-                    <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/25 shrink-0 leading-none">
+                    <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25 shrink-0 leading-none">
                       {pendingShareCount}
                     </span>
                   )}
@@ -291,7 +296,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Sparkles
                 size={16}
                 className={`shrink-0 transition-colors ${
-                  isSummaries ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  isSummaries ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                 }`}
               />
               {!isCollapsed && <span className="truncate">{t('nav.summaries')}</span>}
@@ -306,7 +311,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <ClipboardCheck
                 size={16}
                 className={`shrink-0 transition-colors ${
-                  isMockExam ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  isMockExam ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                 }`}
               />
               {!isCollapsed && <span className="truncate">{t('nav.mockExam')}</span>}
@@ -321,7 +326,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Bot
                 size={16}
                 className={`shrink-0 transition-colors ${
-                  isChat ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  isChat ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                 }`}
               />
               {!isCollapsed && <span className="truncate">{t('nav.chat')}</span>}
@@ -336,7 +341,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Clock
                 size={16}
                 className={`shrink-0 transition-colors ${
-                  isStudy ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  isStudy ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                 }`}
               />
               {!isCollapsed && <span className="truncate">{t('nav.study')}</span>}
@@ -351,7 +356,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <NotebookPen
                 size={16}
                 className={`shrink-0 transition-colors ${
-                  isNotes ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-400 group-hover:text-text-primary'
+                  isNotes ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
                 }`}
               />
               {!isCollapsed && <span className="truncate">{t('nav.notes')}</span>}
@@ -362,17 +367,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="pt-2 px-2">
             {!isCollapsed && (
               <div className="flex items-center justify-between px-2 py-1.5">
-                <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider">
+                <span className="text-[11px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider">
                   {t('nav.subjectsHeader', { count: subjects.length })}
                 </span>
-                {onOpenCreateSubject && (
+                {(
                   <button
                     type="button"
                     onClick={() => {
-                      onOpenCreateSubject();
+                      if (onOpenCreateSubject) onOpenCreateSubject();
+                      else router.push('/dashboard?createSubject=1');
                       onCloseMobile?.();
                     }}
-                    className="text-text-muted hover:text-text-primary p-1 rounded-md hover:bg-surface-hover cursor-pointer transition-colors"
+                    className="grid place-items-center size-6 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-100 rounded-md hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
                     title={t('nav.createSubjectTitle')}
                   >
                     <Plus size={14} />
@@ -381,12 +387,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             )}
 
-            <div className="space-y-0.5 mt-1 max-h-[35vh] overflow-y-auto">
+            <div className="space-y-0.5 mt-1 max-h-[35vh] overflow-y-auto thin-scrollbar">
               {subjects.map((sub) => {
+                const color = getSubjectColor(sub);
                 const isSelected = selectedSubjectId === sub.id && activeNavTab === 'all' && pathname === '/dashboard';
                 return (
+                  <div key={sub.id} className="group relative">
                   <button
-                    key={sub.id}
                     type="button"
                     onClick={() => {
                       if (pathname === '/dashboard' && onSelectSubject && onNavTabChange) {
@@ -397,53 +404,60 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }
                       onCloseMobile?.();
                     }}
-                    className={`nav-item w-full text-left cursor-pointer ${
-                      isSelected ? 'active' : ''
+                    className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left transition-all group cursor-pointer ${isCollapsed ? 'justify-center' : ''} ${
+                      isSelected ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 font-semibold' : 'text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100'
                     }`}
                     title={`${sub.code ? `[${sub.code}] ` : ''}${sub.title}`}
                   >
                     <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: sub.colorHex || '#0D9488' }}
+                      className="size-2 rounded-full shrink-0"
+                      style={{ backgroundColor: color, boxShadow: `0 0 0 2px ${color}22` }}
                     ></span>
                     {!isCollapsed && (
                       <>
-                        <span className="truncate text-xs font-medium flex-1">
-                          {sub.code ? `${sub.code} - ` : ''}{sub.title}
+                        <span className="truncate text-[13.5px] flex-1">
+                          {sub.title}
                         </span>
                         <span
-                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full shrink-0 ${
-                            isSelected
-                              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-semibold'
-                              : 'bg-canvas text-text-muted border border-border-subtle'
-                          }`}
+                          className={`text-xs font-medium tabular-nums rounded-md bg-slate-100/80 dark:bg-zinc-800/80 text-slate-400 dark:text-zinc-500 px-1.5 py-0.5 min-w-[22px] text-center ${sub.totalDocuments ? '' : 'opacity-60'}`}
                         >
                           {sub.totalDocuments ?? 0}
                         </span>
                       </>
                     )}
                   </button>
+                  {onEditSubject && !isCollapsed && (
+                    <button type="button" title={t('dashboard.editSubjectTitle')} aria-label={t('common.edit') + ' ' + sub.title}
+                      onClick={() => onEditSubject(sub)}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md bg-slate-100 dark:bg-zinc-800 p-1.5 opacity-0 pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 transition">
+                      <MoreHorizontal size={14} />
+                    </button>
+                  )}
+                  </div>
                 );
               })}
             </div>
 
-            {!isCollapsed && onOpenCreateSubject && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenCreateSubject();
-                    onCloseMobile?.();
-                  }}
-                  className="w-full py-2 px-3 rounded-lg border border-dashed border-border-default dark:border-zinc-700/80 hover:border-primary-400 dark:hover:border-zinc-600 hover:bg-primary-subtle/50 dark:hover:bg-zinc-800/50 text-xs text-text-secondary dark:text-zinc-400 hover:text-primary dark:hover:text-zinc-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer font-medium"
-                >
-                  <Plus size={14} />
-                  <span>Tạo môn học mới</span>
-                </button>
-              </div>
-            )}
+
           </div>
         </div>
+
+        {/* Subtle Admin Console Entry at Bottom of User Sidebar (for Admins only) */}
+        {user?.role === 'admin' && (
+          <div className="p-2.5 border-t border-slate-200/70 dark:border-white/[0.06] shrink-0">
+            <Link
+              href="/admin"
+              onClick={onCloseMobile}
+              title={t('admin.adminPanelLink')}
+              className={`w-full h-9 rounded-xl bg-slate-100/80 hover:bg-slate-200/70 dark:bg-zinc-800/70 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center transition-colors ${
+                isCollapsed ? 'justify-center px-0' : 'justify-center gap-2 px-3'
+              }`}
+            >
+              <Shield size={14} className="text-indigo-500 dark:text-indigo-400 shrink-0" />
+              {!isCollapsed && <span className="truncate">{t('admin.adminPanelLink')}</span>}
+            </Link>
+          </div>
+        )}
       </aside>
     </>
   );

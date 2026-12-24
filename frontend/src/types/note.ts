@@ -17,6 +17,7 @@ export interface CreateNoteDTO {
   content: string;
   documentId?: string | null;
   upsertByDocument?: boolean;
+  subjectId?: string | null;
 }
 
 export interface UpdateNoteDTO {

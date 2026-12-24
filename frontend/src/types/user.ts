@@ -5,6 +5,8 @@ export interface UserPreferences {
   ai_language: 'vi' | 'en';
   summary_detail: 'concise' | 'standard' | 'detailed';
   default_quiz_count: 5 | 10 | 15 | 20;
+  default_share_permission?: 'viewer' | 'learner';
+  allow_username_search?: boolean;
 }
 
 export type UserRole = 'user' | 'admin';
@@ -46,6 +48,7 @@ export interface AdminUserItem {
   email: string;
   role: UserRole;
   is_active: boolean;
+  is_root_admin?: boolean;
   avatar_url?: string | null;
   avatar_color?: string;
   created_at: string;
@@ -74,6 +77,7 @@ export interface UserStats {
   total_documents: number;
   total_quizzes: number;
   total_flashcards: number;
+  total_mock_exams?: number;
 }
 
 export interface UpdateUserDTO {

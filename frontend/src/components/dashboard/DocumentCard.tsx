@@ -1,8 +1,6 @@
 import React from 'react';
 import {
-  FileText,
   Clock,
-  CheckCircle2,
   AlertCircle,
   Sparkles,
   HelpCircle,
@@ -10,8 +8,12 @@ import {
   Share2,
   Trash2,
 } from 'lucide-react';
-import type { Document, DocumentFileType, DocumentAIStatus } from '@/types';
+import type { Document, DocumentAIStatus } from '@/types';
 import { useLanguage } from '@/contexts/LanguageContext';
+import {
+  FileTypeVisual,
+  getFileThumbnailFrameClasses,
+} from '@/components/FileTypeVisual';
 
 interface DocumentCardProps {
   document: Document;
@@ -24,18 +26,6 @@ interface DocumentCardProps {
   onShareDocument?: (doc: Document) => void;
   onDeleteDocument?: (doc: Document) => void;
 }
-
-const fileTypeConfig: Record<
-  DocumentFileType,
-  { label: string; badgeClass: string; colorClass: string }
-> = {
-  pdf: { label: 'PDF', badgeClass: 'badge-pdf', colorClass: 'text-file-pdf' },
-  docx: { label: 'DOCX', badgeClass: 'badge-doc', colorClass: 'text-file-doc' },
-  pptx: { label: 'PPTX', badgeClass: 'badge-ppt', colorClass: 'text-file-ppt' },
-  txt: { label: 'TXT', badgeClass: 'badge-code', colorClass: 'text-file-code' },
-  md: { label: 'MD', badgeClass: 'badge-code', colorClass: 'text-file-code' },
-  image: { label: 'IMG', badgeClass: 'badge-img', colorClass: 'text-file-img' },
-};
 
 function formatBytes(bytes: number, decimals = 1): string {
   if (bytes === 0) return '0 B';
@@ -58,7 +48,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
   onDeleteDocument,
 }) => {
   const { lang, t } = useLanguage();
-  const fileConfig = fileTypeConfig[document.fileType] || fileTypeConfig.pdf;
+  const thumbnailFrameClass = getFileThumbnailFrameClasses(document.fileType);
 
   const renderAIStatusBadge = (status: DocumentAIStatus, progress: number) => {
     switch (status) {
@@ -88,19 +78,33 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
     <div
       onClick={() => onOpenDetails?.(document)}
       onDoubleClick={() => onOpenWorkspace?.(document)}
-      className={`dms-file-card group relative bg-surface dark:bg-zinc-900/60 rounded-xl p-4 flex flex-col justify-between transition-all duration-fast cursor-pointer border ${
+      className={`dms-file-card group relative bg-white dark:bg-zinc-900 rounded-2xl p-4 flex flex-col justify-between shadow-sm transition-all duration-200 cursor-pointer border ${
         isSelected
-          ? 'border-zinc-900 dark:border-zinc-200 ring-1 ring-zinc-900/15 dark:ring-zinc-200/20'
-          : 'border-border-default dark:border-white/[0.06] hover:border-border-strong dark:hover:border-white/[0.12]'
+          ? 'border-sky-500 dark:border-sky-400 ring-1 ring-sky-500/20 dark:ring-sky-400/25'
+          : 'border-slate-200/70 dark:border-white/[0.06] hover:shadow-md hover:border-slate-300/90 dark:hover:border-white/[0.14]'
       }`}
     >
-      {/* Top Preview Block */}
+      {/* Top Thumbnail Preview Block (Format-Tinted Pastel + Subtle Dot Grid + Stylized Mini Sheet) */}
       <div>
-        <div className="dms-file-preview h-28 bg-canvas dark:bg-zinc-800/40 rounded-lg flex items-center justify-center relative overflow-hidden mb-3 border border-border-subtle dark:border-white/[0.05] group-hover:bg-zinc-100/80 dark:group-hover:bg-zinc-800/65 transition-colors">
-          <FileText size={44} className={fileConfig.colorClass} strokeWidth={1.5} />
-          <span className={`absolute top-2.5 right-2.5 file-badge ${fileConfig.badgeClass}`}>
-            {fileConfig.label}
-          </span>
+        <div
+          className={`dms-file-preview h-[116px] rounded-xl flex items-center justify-center relative overflow-hidden mb-3.5 border transition-colors duration-300 ${thumbnailFrameClass}`}
+        >
+          {/* Subtle Dot-Grid Depth Texture */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 text-slate-900/[0.055] dark:text-white/[0.05] [mask-image:radial-gradient(ellipse_at_center,black_45%,transparent_95%)]"
+            style={{
+              backgroundImage: 'radial-gradient(currentColor 1px, transparent 1px)',
+              backgroundSize: '12px 12px',
+            }}
+          />
+
+          <FileTypeVisual
+            fileType={document.fileType}
+            size="md"
+            interactiveHover
+            className="relative z-10"
+          />
         </div>
 
         {/* Subject Tag */}
@@ -120,15 +124,23 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
 
         {/* File Size & Meta */}
         <div className="text-xs text-text-muted flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-3">
-          <span className="font-mono">{formatBytes(document.fileSize)}</span>
+          <span className="font-mono tabular-nums">
+            {formatBytes(document.fileSize)}
+          </span>
           {document.metadata?.pageCount && (
             <>
               <span>•</span>
-              <span>{document.metadata.pageCount} {t('common.pages')}</span>
+              <span className="tabular-nums">
+                {document.metadata.pageCount} {t('common.pages')}
+              </span>
             </>
           )}
           <span>•</span>
-          <span>{new Date(document.createdAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN')}</span>
+          <span className="tabular-nums">
+            {new Date(document.createdAt).toLocaleDateString(
+              lang === 'en' ? 'en-US' : 'vi-VN'
+            )}
+          </span>
         </div>
       </div>
 
@@ -137,8 +149,8 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         className="pt-2.5 border-t border-border-subtle dark:border-white/[0.06] flex items-center justify-between gap-2 flex-nowrap"
         onClick={(e) => e.stopPropagation()}
       >
-        {renderAIStatusBadge(document.aiStatus, document.processingProgress) || (
-          onOpenWorkspace ? (
+        {renderAIStatusBadge(document.aiStatus, document.processingProgress) ||
+          (onOpenWorkspace ? (
             <button
               type="button"
               onClick={() => onOpenWorkspace(document)}
@@ -149,8 +161,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
             </button>
           ) : (
             <span />
-          )
-        )}
+          ))}
 
         <div className="flex items-center gap-0.5 shrink-0">
           {document.aiStatus === 'ready' && onOpenSummary && (
@@ -187,7 +198,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
             <button
               type="button"
               onClick={() => onDeleteDocument(document)}
-              title="Xóa tài liệu"
+              title={t('common.delete')}
               className="btn-icon p-1.5 text-text-muted hover:text-status-danger hover:bg-status-danger-bg rounded-md cursor-pointer"
             >
               <Trash2 size={14} />

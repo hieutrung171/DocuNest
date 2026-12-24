@@ -528,6 +528,12 @@ def share_document(
             detail="Bạn không thể tự chia sẻ tài liệu cho chính mình.",
         )
 
+    if (target_user.preferences or {}).get("allow_username_search", True) is False:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"@{target_user.username} hiện không nhận lời mời chia sẻ tài liệu.",
+        )
+
     existing = db.scalar(
         select(DocumentShare).where(
             DocumentShare.document_id == doc.id,

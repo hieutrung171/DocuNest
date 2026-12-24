@@ -1,13 +1,15 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   Clock,
   Play,
   Loader2,
+  Check,
   CheckCircle2,
+  X,
   XCircle,
   Flag,
   ChevronLeft,
@@ -17,21 +19,29 @@ import {
   Minus,
   BookOpen,
   FileText,
-  Trophy,
   AlertTriangle,
   UploadCloud,
+  History,
+  ArrowLeft,
+  RefreshCw,
+  Infinity as InfinityIcon,
+  Target,
+  MinusCircle,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { RichText } from '@/components/common/RichText';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
+import { ExamHistoryPanel } from '@/components/mock-exam/ExamHistoryPanel';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import type { Subject } from '@/types';
-import { aiApi, subjectsApi } from '@/lib/api';
+import type { MockExamAttemptSummary, Subject } from '@/types';
+import { aiApi, documentsApi, subjectsApi } from '@/lib/api';
+import { getSubjectColor } from '@/lib/subjectColors';
 
 type ExamPhase = 'setup' | 'taking' | 'result';
+type MockExamViewTab = 'create' | 'history';
 type Difficulty = 'easy' | 'medium' | 'hard';
 type ReviewFilter = 'all' | 'wrong' | 'correct' | 'unanswered';
 
@@ -60,34 +70,56 @@ interface MockExamData {
 }
 
 const TOTAL_PRESETS = [
-  { label: '10 câu', easy: 4, medium: 4, hard: 2 },
-  { label: '15 câu', easy: 5, medium: 6, hard: 4 },
-  { label: '20 câu', easy: 8, medium: 8, hard: 4 },
-  { label: '30 câu', easy: 12, medium: 12, hard: 6 },
+  { easy: 4, medium: 4, hard: 2 },
+  { easy: 5, medium: 6, hard: 4 },
+  { easy: 8, medium: 8, hard: 4 },
+  { easy: 12, medium: 12, hard: 6 },
 ];
 
 const TIME_PRESETS = [5, 10, 15, 30, 45, 60];
 
+const DIFFICULTY_BADGE_CLASS =
+  'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100/90 text-slate-700 border border-slate-200/70 dark:bg-zinc-800/80 dark:text-zinc-300 dark:border-zinc-700/70';
+
 const DIFFICULTY_META: Record<
   Difficulty,
-  { label: string; badgeClass: string; dotClass: string }
+  { setupTone: string; dotClass: string }
 > = {
   easy: {
-    label: 'Dễ',
-    badgeClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
-    dotClass: 'bg-emerald-500',
+    setupTone: 'bg-sky-500 dark:bg-sky-400',
+    dotClass: 'bg-sky-500',
   },
   medium: {
-    label: 'Trung bình',
-    badgeClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25',
-    dotClass: 'bg-amber-500',
+    setupTone: 'bg-indigo-500 dark:bg-indigo-400',
+    dotClass: 'bg-indigo-500',
   },
   hard: {
-    label: 'Khó',
-    badgeClass: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25',
-    dotClass: 'bg-rose-500',
+    setupTone: 'bg-amber-500 dark:bg-amber-400',
+    dotClass: 'bg-amber-500',
   },
 };
+
+const card = 'bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] p-6 shadow-xs';
+const hint = 'text-xs text-zinc-500 dark:text-zinc-400';
+const counterButton = 'grid size-9 place-items-center rounded-lg cursor-pointer enabled:hover:bg-black/5 dark:enabled:hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed';
+
+function SubjectDot({ subject }: { subject: Subject }) {
+  return <span className="size-2 rounded-full shrink-0" style={{ backgroundColor: getSubjectColor(subject) }} />;
+}
+
+function Step({ number, title, subtitle }: { number: string; title: string; subtitle?: string }) {
+  return (
+    <div>
+      <h2 className="flex items-center gap-2 font-semibold">
+        <span className="grid w-6 h-6 place-items-center rounded-full bg-sky-50 text-sky-600 text-xs font-bold dark:bg-sky-500/10 dark:text-sky-300">
+          {number}
+        </span>
+        {title}
+      </h2>
+      {subtitle && <p className={`ml-8 mt-1 ${hint}`}>{subtitle}</p>}
+    </div>
+  );
+}
 
 function formatTime(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -96,15 +128,24 @@ function formatTime(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 function MockExamPageContent() {
   const { showToast } = useToast();
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const searchParams = useSearchParams();
   const paramSubjectId = searchParams.get('subjectId');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const paramDocId = searchParams.get('docId');
 
   // Subjects from backend
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -119,6 +160,7 @@ function MockExamPageContent() {
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
 
   // Exam state
+  const [activeView, setActiveView] = useState<MockExamViewTab>('create');
   const [phase, setPhase] = useState<ExamPhase>('setup');
   const [exam, setExam] = useState<MockExamData | null>(null);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
@@ -129,24 +171,73 @@ function MockExamPageContent() {
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState<boolean>(false);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
 
+  // Exam History & Retry state
+  const [attempts, setAttempts] = useState<MockExamAttemptSummary[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
+  const [reviewingAttemptId, setReviewingAttemptId] = useState<string | null>(null);
+  const [retryingAttemptId, setRetryingAttemptId] = useState<string | null>(null);
+  const [isReviewingFromHistory, setIsReviewingFromHistory] = useState<boolean>(false);
+  const [isRetrySession, setIsRetrySession] = useState<boolean>(false);
+  const [isUntimedPractice, setIsUntimedPractice] = useState<boolean>(false);
+  const [pendingDeleteAttempt, setPendingDeleteAttempt] =
+    useState<MockExamAttemptSummary | null>(null);
+  const [isDeletingAttempt, setIsDeletingAttempt] = useState<boolean>(false);
+
+  // Refs to ensure auto-save always has fresh values and never double-saves
+  const hasSavedAttemptRef = useRef<boolean>(false);
+  const answersRef = useRef<Record<string, string>>({});
+  const elapsedRef = useRef<number>(0);
+
   useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    elapsedRef.current = elapsedSeconds;
+  }, [elapsedSeconds]);
+
+  const fetchHistory = useCallback(async () => {
+    setIsLoadingHistory(true);
+    try {
+      const list = await aiApi.listMockExamAttempts();
+      setAttempts(list);
+    } catch {
+      setAttempts([]);
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    void fetchHistory();
+  }, [user, fetchHistory]);
+
+  useEffect(() => {
+    if (activeView === 'history' && user) {
+      void fetchHistory();
+    }
+  }, [activeView, user, fetchHistory]);
+
+  useEffect(() => {
+    let cancelled = false;
     setIsLoadingSubjects(true);
-    subjectsApi
-      .getAll()
-      .then((list) => {
+    const subjectId = !paramSubjectId && paramDocId
+      ? documentsApi.getById(encodeURIComponent(paramDocId)).then((doc) => doc.subjectId).catch(() => null)
+      : paramSubjectId;
+
+    Promise.all([subjectsApi.getAll(), subjectId])
+      .then(([list, requestedId]) => {
+        if (cancelled) return;
         setSubjects(list);
-        const fromParam = paramSubjectId
-          ? list.find((s) => String(s.id) === String(paramSubjectId))
-          : null;
-        const firstWithDocs =
-          fromParam || list.find((s) => (s.totalDocuments ?? 0) > 0) || list[0];
-        if (firstWithDocs) {
-          setSelectedSubjectId(String(firstWithDocs.id));
-        }
+        const available = list.filter((subject) => (subject.totalDocuments ?? 0) > 0);
+        const initial = available.find((subject) => String(subject.id) === String(requestedId)) ?? available[0];
+        setSelectedSubjectId(initial ? String(initial.id) : '');
       })
-      .catch(() => setSubjects([]))
-      .finally(() => setIsLoadingSubjects(false));
-  }, [paramSubjectId]);
+      .catch(() => { if (!cancelled) setSubjects([]); })
+      .finally(() => { if (!cancelled) setIsLoadingSubjects(false); });
+    return () => { cancelled = true; };
+  }, [paramSubjectId, paramDocId]);
 
   // Sync default question distribution with user's saved default_quiz_count preference
   useEffect(() => {
@@ -173,6 +264,12 @@ function MockExamPageContent() {
 
   const totalQuestions = easyCount + mediumCount + hardCount;
 
+  const levels = [
+    { key: 'easy', value: easyCount, description: t('quiz.mockEasyDesc') },
+    { key: 'medium', value: mediumCount, description: t('quiz.mockMediumDesc') },
+    { key: 'hard', value: hardCount, description: t('quiz.mockHardDesc') },
+  ] as const;
+
   const selectedSubject = useMemo(
     () => subjects.find((s) => String(s.id) === String(selectedSubjectId)) || null,
     [subjects, selectedSubjectId]
@@ -181,36 +278,70 @@ function MockExamPageContent() {
   const finishExam = useCallback(
     (autoSubmitted = false) => {
       setIsSubmitModalOpen(false);
+      setIsReviewingFromHistory(false);
       setPhase('result');
       setReviewFilter('all');
       if (autoSubmitted) {
-        showToast('Hết giờ làm bài! Hệ thống đã tự động nộp bài của bạn.', 'info');
+        showToast(t('quiz.mockTimeUpToast'), 'info');
       } else {
-        showToast('Đã nộp bài thi thành công!', 'success');
+        showToast(t('quiz.mockSubmitSuccessToast'), 'success');
+      }
+
+      if (exam && !hasSavedAttemptRef.current) {
+        hasSavedAttemptRef.current = true;
+        const timeSpent = autoSubmitted
+          ? exam.durationMinutes * 60
+          : elapsedRef.current;
+        aiApi
+          .saveMockExamAttempt({
+            subjectId: exam.subjectId || null,
+            subjectName: exam.subjectTitle,
+            durationMinutes: exam.durationMinutes,
+            isRetry: isRetrySession,
+            timeSpentSeconds: timeSpent,
+            questions: exam.questions,
+            userAnswers: answersRef.current,
+          })
+          .then((saved) => {
+            setAttempts((prev) => [
+              saved,
+              ...prev.filter((item) => item.id !== saved.id),
+            ]);
+          })
+          .catch((err: unknown) => {
+            console.error('Failed to save mock exam attempt:', err);
+            hasSavedAttemptRef.current = false;
+            showToast(
+              err instanceof Error ? err.message : t('quiz.mockHistoryLoadError'),
+              'error'
+            );
+          });
       }
     },
-    [showToast]
+    [exam, isRetrySession, showToast, t]
   );
 
-  // Live countdown timer during exam
+  // Live countdown timer during exam (or elapsed stopwatch when untimed practice is active)
   useEffect(() => {
     if (phase !== 'taking' || !exam) return;
 
     const timer = window.setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          setElapsedSeconds(exam.durationMinutes * 60);
-          finishExam(true);
-          return 0;
-        }
-        return prev - 1;
-      });
+      if (!isUntimedPractice) {
+        setRemainingSeconds((prev) => {
+          if (prev <= 1) {
+            window.clearInterval(timer);
+            setElapsedSeconds(exam.durationMinutes * 60);
+            finishExam(true);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [phase, exam, finishExam]);
+  }, [phase, exam, isUntimedPractice, finishExam]);
 
   const adjustCount = (type: Difficulty, delta: number) => {
     if (type === 'easy') {
@@ -227,19 +358,19 @@ function MockExamPageContent() {
 
   const handleStartExam = async () => {
     if (!selectedSubjectId) {
-      showToast('Vui lòng chọn môn học trước khi tạo đề.', 'error');
+      showToast(t('quiz.mockSubjectLabel'), 'error');
       return;
     }
     if (totalQuestions < 1) {
-      showToast('Tổng số câu hỏi phải lớn hơn hoặc bằng 1.', 'error');
+      showToast(t('quiz.mockMin'), 'error');
       return;
     }
     if (totalQuestions > 40) {
-      showToast('Mỗi đề thi tối đa 40 câu hỏi.', 'error');
+      showToast(t('quiz.mockMax'), 'error');
       return;
     }
     if (durationMinutes < 1 || durationMinutes > 180) {
-      showToast('Thời gian làm bài hợp lệ từ 1 đến 180 phút.', 'error');
+      showToast(t('quiz.mockInvalidTime'), 'error');
       return;
     }
 
@@ -258,17 +389,92 @@ function MockExamPageContent() {
       setCurrentIndex(0);
       setRemainingSeconds(generated.durationMinutes * 60);
       setElapsedSeconds(0);
+      hasSavedAttemptRef.current = false;
+      setIsReviewingFromHistory(false);
+      setIsRetrySession(false);
+      setIsUntimedPractice(false);
       setPhase('taking');
       showToast(
-        `Đã sinh đề ${generated.totalQuestions} câu môn ${generated.subjectTitle}. Bắt đầu tính giờ!`,
+        t('quiz.mockReady', { count: generated.totalQuestions, subject: generated.subjectTitle }),
         'success'
       );
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : 'Không thể sinh đề thi thử lúc này.';
+        err instanceof Error ? err.message : t('quiz.mockFailed');
       showToast(msg, 'error');
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const startRetryWrongSession = useCallback(
+    (sourceExam: MockExamData, sourceAnswers: Record<string, string>) => {
+      const missed = sourceExam.questions.filter((q) => {
+        const chosenId = sourceAnswers[q.id];
+        if (!chosenId) return true;
+        const chosenOpt = q.options.find((o) => o.id === chosenId);
+        return !chosenOpt?.isCorrect;
+      });
+      if (missed.length === 0) return;
+
+      const shuffledQuestions = shuffleArray(missed).map((q) => ({
+        ...q,
+        options: shuffleArray(q.options),
+      }));
+      const scaledMinutes = Math.max(5, Math.ceil(shuffledQuestions.length * 1.5));
+
+      setExam({
+        examId: `retry_${Date.now()}`,
+        subjectId: sourceExam.subjectId,
+        subjectTitle: sourceExam.subjectTitle,
+        durationMinutes: scaledMinutes,
+        totalQuestions: shuffledQuestions.length,
+        easyCount: shuffledQuestions.filter((q) => q.difficulty === 'easy').length,
+        mediumCount: shuffledQuestions.filter((q) => q.difficulty === 'medium').length,
+        hardCount: shuffledQuestions.filter((q) => q.difficulty === 'hard').length,
+        questions: shuffledQuestions,
+      });
+      setAnswers({});
+      setFlaggedIds(new Set());
+      setCurrentIndex(0);
+      setRemainingSeconds(scaledMinutes * 60);
+      setElapsedSeconds(0);
+      hasSavedAttemptRef.current = false;
+      setIsReviewingFromHistory(false);
+      setIsRetrySession(true);
+      setIsUntimedPractice(false);
+      setPhase('taking');
+      showToast(
+        t('quiz.mockRetryStartedToast', { count: shuffledQuestions.length }),
+        'info'
+      );
+    },
+    [showToast, t]
+  );
+
+  const handleRetryWrongFromHistory = async (attempt: MockExamAttemptSummary) => {
+    try {
+      setRetryingAttemptId(attempt.id);
+      const detail = await aiApi.getMockExamAttempt(attempt.id);
+      const loadedExam: MockExamData = {
+        examId: detail.id,
+        subjectId: detail.subjectId || '',
+        subjectTitle: detail.subjectName,
+        durationMinutes: detail.durationMinutes,
+        totalQuestions: detail.totalQuestions,
+        easyCount: detail.difficultyBreakdown.easy,
+        mediumCount: detail.difficultyBreakdown.medium,
+        hardCount: detail.difficultyBreakdown.hard,
+        questions: detail.questions,
+      };
+      startRetryWrongSession(loadedExam, detail.userAnswers || {});
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error ? err.message : t('quiz.mockHistoryReviewError'),
+        'error'
+      );
+    } finally {
+      setRetryingAttemptId(null);
     }
   };
 
@@ -279,6 +485,9 @@ function MockExamPageContent() {
     setCurrentIndex(0);
     setRemainingSeconds(exam.durationMinutes * 60);
     setElapsedSeconds(0);
+    hasSavedAttemptRef.current = false;
+    setIsReviewingFromHistory(false);
+    setIsUntimedPractice(false);
     setPhase('taking');
   };
 
@@ -287,7 +496,97 @@ function MockExamPageContent() {
     setAnswers({});
     setFlaggedIds(new Set());
     setCurrentIndex(0);
+    setIsReviewingFromHistory(false);
+    setIsRetrySession(false);
+    setIsUntimedPractice(false);
+    setActiveView('create');
     setPhase('setup');
+  };
+
+  const handleBackToHistory = () => {
+    setExam(null);
+    setAnswers({});
+    setFlaggedIds(new Set());
+    setCurrentIndex(0);
+    setIsReviewingFromHistory(false);
+    setIsRetrySession(false);
+    setIsUntimedPractice(false);
+    setActiveView('history');
+    setPhase('setup');
+  };
+
+  const handleReviewAttempt = async (attempt: MockExamAttemptSummary) => {
+    try {
+      setReviewingAttemptId(attempt.id);
+      const detail = await aiApi.getMockExamAttempt(attempt.id);
+      setExam({
+        examId: detail.id,
+        subjectId: detail.subjectId || '',
+        subjectTitle: detail.subjectName,
+        durationMinutes: detail.durationMinutes,
+        totalQuestions: detail.totalQuestions,
+        easyCount: detail.difficultyBreakdown.easy,
+        mediumCount: detail.difficultyBreakdown.medium,
+        hardCount: detail.difficultyBreakdown.hard,
+        questions: detail.questions,
+      });
+      setAnswers(detail.userAnswers || {});
+      setFlaggedIds(new Set());
+      setElapsedSeconds(detail.timeSpentSeconds);
+      setReviewFilter('all');
+      setIsReviewingFromHistory(true);
+      setIsRetrySession(detail.isRetry);
+      hasSavedAttemptRef.current = true;
+      setPhase('result');
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error ? err.message : t('quiz.mockHistoryReviewError'),
+        'error'
+      );
+    } finally {
+      setReviewingAttemptId(null);
+    }
+  };
+
+  const handleRetakeFromHistory = (attempt: MockExamAttemptSummary) => {
+    if (
+      attempt.subjectId &&
+      subjects.some(
+        (s) =>
+          String(s.id) === String(attempt.subjectId) &&
+          (s.totalDocuments ?? 0) > 0
+      )
+    ) {
+      setSelectedSubjectId(String(attempt.subjectId));
+    }
+    setEasyCount(attempt.difficultyBreakdown.easy);
+    setMediumCount(attempt.difficultyBreakdown.medium);
+    setHardCount(attempt.difficultyBreakdown.hard);
+    setDurationMinutes(attempt.durationMinutes || 15);
+    setActiveView('create');
+    setPhase('setup');
+    showToast(
+      t('quiz.mockHistoryRetakeReady', { subject: attempt.subjectName }),
+      'info'
+    );
+  };
+
+  const handleConfirmDeleteAttempt = async () => {
+    if (!pendingDeleteAttempt) return;
+    try {
+      setIsDeletingAttempt(true);
+      await aiApi.deleteMockExamAttempt(pendingDeleteAttempt.id);
+      setAttempts((prev) => prev.filter((a) => a.id !== pendingDeleteAttempt.id));
+      setPendingDeleteAttempt(null);
+      showToast(t('quiz.mockHistoryDeletedToast'), 'success');
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error ? err.message : t('common.errorGeneric'),
+        'error'
+      );
+    } finally {
+      setIsDeletingAttempt(false);
+    }
   };
 
   const handleSelectOption = (questionId: string, optionId: string) => {
@@ -392,27 +691,79 @@ function MockExamPageContent() {
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
-        <div className="dms-content-wrapper">
-          <main className="dms-main-view bg-zinc-50/70 dark:bg-zinc-950">
+        <div className="dms-content-wrapper bg-[#F4F7FB] dark:bg-zinc-950">
+          <main className="dms-main-view bg-[#F4F7FB] dark:bg-zinc-950">
             {/* ============================================================
-                PHASE 1: EXAM SETUP (Clean, minimal exam configuration)
+                PHASE 1: EXAM SETUP & EXAM HISTORY
                ============================================================ */}
             {phase === 'setup' && (
-              <div className="w-full max-w-[1400px] mx-auto px-2 sm:px-4 space-y-6 pb-8">
-                {/* Page Header */}
-                <div className="pb-3 border-b border-zinc-200/80 dark:border-white/[0.06]">
-                  <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                    {t('quiz.mockExamTitle')}
-                  </h1>
-                  <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                    {t('quiz.mockExamSubtitle')}
-                  </p>
+              <div className="w-full max-w-none space-y-6 pb-8">
+                {/* Page Header + Top Segmented Pill Switch (Create Exam | Exam History) */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-white/[0.06]">
+                  <div className="min-w-0">
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
+                      {t('quiz.mockExamTitle')}
+                    </h1>
+                    <p className="text-sm text-slate-500 dark:text-zinc-400 mt-1">
+                      {t('quiz.mockExamSubtitle')}
+                    </p>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/[0.06] shadow-sm self-start sm:self-auto shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('create')}
+                      className={`h-8 px-3.5 rounded-lg text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                        activeView === 'create'
+                          ? 'bg-sky-50 text-sky-700 font-semibold dark:bg-sky-500/15 dark:text-sky-300'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 font-medium'
+                      }`}
+                    >
+                      <Plus size={13} />
+                      <span>{t('quiz.mockTabCreate')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('history')}
+                      className={`h-8 px-3.5 rounded-lg text-xs inline-flex items-center gap-2 transition-all cursor-pointer ${
+                        activeView === 'history'
+                          ? 'bg-sky-50 text-sky-700 font-semibold dark:bg-sky-500/15 dark:text-sky-300'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100 font-medium'
+                      }`}
+                    >
+                      <History size={13} />
+                      <span>{t('quiz.mockTabHistory')}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums leading-none ${
+                          activeView === 'history'
+                            ? 'bg-white/90 text-sky-700 dark:bg-sky-500/20 dark:text-sky-200'
+                            : 'bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400'
+                        }`}
+                      >
+                        {attempts.length}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
-                {isLoadingSubjects ? (
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-pulse">
-                    <div className="lg:col-span-8 h-96 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/60" />
-                    <div className="lg:col-span-4 h-72 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/60" />
+                {activeView === 'history' ? (
+                  <ExamHistoryPanel
+                    attempts={attempts}
+                    subjects={subjects}
+                    isLoading={isLoadingHistory}
+                    reviewingId={reviewingAttemptId}
+                    retryingId={retryingAttemptId}
+                    onReview={(item) => void handleReviewAttempt(item)}
+                    onRetryWrong={(item) => void handleRetryWrongFromHistory(item)}
+                    onRetake={handleRetakeFromHistory}
+                    onRequestDelete={(item) => setPendingDeleteAttempt(item)}
+                    onGoCreate={() => setActiveView('create')}
+                  />
+                ) : isLoadingSubjects ? (
+                  <div className="flex flex-col lg:flex-row gap-6 animate-pulse w-full">
+                    <div className="flex-1 h-96 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/60" />
+                    <div className="w-full lg:w-96 shrink-0 h-72 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/60" />
                   </div>
                 ) : subjects.length === 0 ? (
                   <div className="bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-xl p-10 text-center">
@@ -420,320 +771,192 @@ function MockExamPageContent() {
                       <BookOpen size={20} />
                     </div>
                     <h3 className="font-semibold text-base text-zinc-900 dark:text-zinc-100 mb-1">
-                      Chưa có môn học nào
+                      {t('quiz.mockEmpty')}
                     </h3>
                     <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mb-5 max-w-md mx-auto">
-                      Hãy tạo môn học và tải lên tài liệu bài giảng trước để có dữ liệu tạo đề thi.
+                      {t('quiz.mockEmptyHint')}
                     </p>
                     <Link
                       href="/dashboard"
                       className="h-9 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors"
                     >
                       <UploadCloud size={15} />
-                      <span>Về trang chủ tải tài liệu</span>
+                      <span>{t('quiz.mockUpload')}</span>
                     </Link>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                    {/* Left: Single unified clean configuration panel */}
-                    <div className="lg:col-span-8 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-xl divide-y divide-zinc-100 dark:divide-white/[0.06]">
-                      {/* 1. Subject selection */}
-                      <section className="p-5 sm:p-6">
-                        <div className="flex items-baseline justify-between gap-2 mb-3.5">
-                          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                            {t('quiz.mockSubjectLabel')}
-                          </h2>
-                          <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                            {t('quiz.mockSubjectHint')}
-                          </span>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start text-sm text-zinc-900 dark:text-zinc-100">
+                    <fieldset disabled={isGenerating} className="min-w-0 lg:col-span-8 space-y-5">
+                      <section className={card}>
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                          <Step number="01" title={t('quiz.mockSubjectLabel')} />
+                          <p className={hint}>{t('quiz.mockSubjectHint')}</p>
                         </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
-                          {subjects.map((sub) => {
-                            const docCount = sub.totalDocuments ?? 0;
-                            const isSelected = String(selectedSubjectId) === String(sub.id);
-                            const hasDocs = docCount > 0;
+                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                          {subjects.map((subject) => {
+                            const count = subject.totalDocuments ?? 0;
+                            const selected = selectedSubjectId === String(subject.id);
                             return (
                               <button
-                                key={sub.id}
-                                type="button"
-                                onClick={() => setSelectedSubjectId(String(sub.id))}
-                                className={`text-left px-3.5 py-3 rounded-lg border transition-all cursor-pointer ${
-                                  isSelected
-                                    ? 'border-zinc-900 bg-zinc-100/70 dark:border-zinc-200 dark:bg-zinc-800/70 ring-1 ring-zinc-900/15 dark:ring-zinc-200/20'
-                                    : 'bg-white dark:bg-zinc-900/50 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 border-zinc-200 dark:border-white/[0.08]'
-                                } ${!hasDocs ? 'opacity-60' : ''}`}
+                                key={subject.id}
+                                disabled={!count}
+                                aria-pressed={selected}
+                                onClick={() => setSelectedSubjectId(String(subject.id))}
+                                className={`rounded-xl border p-3 text-left transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+                                  selected
+                                    ? 'bg-sky-50/70 border-sky-500 ring-1 ring-sky-500/20 dark:bg-sky-500/10 dark:border-sky-400'
+                                    : 'border-slate-200 dark:border-white/10 enabled:hover:border-sky-300 dark:enabled:hover:border-sky-600'
+                                }`}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
-                                    <span
-                                      className="w-2 h-2 rounded-full shrink-0"
-                                      style={{ backgroundColor: sub.colorHex || '#2563EB' }}
-                                    />
-                                    <span>{sub.code || 'SUB'}</span>
-                                  </span>
-                                  <span className="text-[11px] text-zinc-400 dark:text-zinc-500 tabular-nums">
-                                    {t('common.documentsCount', { count: docCount })}
-                                  </span>
-                                </div>
-                                <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate mt-1">
-                                  {sub.title}
-                                </div>
+                                <span className="flex items-center gap-2 font-semibold">
+                                  <SubjectDot subject={subject} />
+                                  <span className="truncate" title={subject.title}>{subject.title}</span>
+                                  {selected && <CheckCircle2 size={16} className="ml-auto shrink-0 text-sky-600 dark:text-sky-400" />}
+                                </span>
+                                <span className={`mt-1.5 block truncate pl-4 ${hint}`}>
+                                  {subject.code && subject.code !== 'SUB' && `${subject.code} · `}
+                                  {count ? t('common.documentsCount', { count }) : t('quiz.mockNoDocs')}
+                                </span>
                               </button>
                             );
                           })}
                         </div>
                       </section>
 
-                      {/* 2. Question count & difficulty breakdown */}
-                      <section className="p-5 sm:p-6 space-y-4">
+                      <section className={card}>
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                              {t('quiz.mockCountLabel')}
-                            </h2>
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                              {t('quiz.mockTotalLimit', { total: totalQuestions })}
-                            </p>
-                          </div>
-
-                          {/* Clean segmented presets */}
-                          <div className="inline-flex items-center rounded-lg border border-zinc-200/70 dark:border-white/[0.06] bg-zinc-100 dark:bg-zinc-900 p-1">
-                            {TOTAL_PRESETS.map((preset) => {
-                              const isPresetActive =
-                                easyCount === preset.easy &&
-                                mediumCount === preset.medium &&
-                                hardCount === preset.hard;
+                          <Step number="02" title={t('quiz.mockCountLabel')} subtitle={t('quiz.mockTotalLimit', { total: totalQuestions })} />
+                          <div className="inline-flex rounded-full bg-slate-100 p-1 dark:bg-zinc-800">
+                            {TOTAL_PRESETS.map(({ easy, medium, hard }) => {
+                              const count = easy + medium + hard;
+                              const active = easyCount === easy && mediumCount === medium && hardCount === hard;
                               return (
                                 <button
-                                  key={preset.label}
-                                  type="button"
+                                  key={count}
+                                  aria-pressed={active}
+                                  aria-label={t('quiz.mockQuestions', { count })}
                                   onClick={() => {
-                                    setEasyCount(preset.easy);
-                                    setMediumCount(preset.medium);
-                                    setHardCount(preset.hard);
+                                    setEasyCount(easy);
+                                    setMediumCount(medium);
+                                    setHardCount(hard);
                                   }}
-                                  className={`px-3 py-1 rounded-md text-xs transition-all cursor-pointer ${
-                                    isPresetActive
-                                      ? 'bg-white text-zinc-900 font-semibold shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
-                                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 font-medium'
+                                  className={`h-8 px-2.5 sm:px-3 rounded-full text-xs font-semibold transition cursor-pointer ${
+                                    active ? 'bg-white shadow-xs dark:bg-zinc-700' : 'text-slate-600 dark:text-zinc-400 hover:text-sky-600'
                                   }`}
                                 >
-                                  {preset.easy + preset.medium + preset.hard} {t('common.questions')}
+                                  {count === 30 ? t('quiz.mockQuestions', { count }) : count}
                                 </button>
                               );
                             })}
                           </div>
                         </div>
 
-                        {/* Neutral table-style difficulty rows */}
-                        <div className="rounded-lg border border-zinc-200/90 dark:border-white/[0.08] divide-y divide-zinc-100 dark:divide-white/[0.06] overflow-hidden">
-                          {(
-                            [
-                              {
-                                key: 'easy' as Difficulty,
-                                label: t('quiz.easy'),
-                                desc: t('quiz.mockEasyDesc'),
-                                value: easyCount,
-                                setter: setEasyCount,
-                              },
-                              {
-                                key: 'medium' as Difficulty,
-                                label: t('quiz.medium'),
-                                desc: t('quiz.mockMediumDesc'),
-                                value: mediumCount,
-                                setter: setMediumCount,
-                              },
-                              {
-                                key: 'hard' as Difficulty,
-                                label: t('quiz.hard'),
-                                desc: t('quiz.mockHardDesc'),
-                                value: hardCount,
-                                setter: setHardCount,
-                              },
-                            ]
-                          ).map((item) => (
-                            <div
-                              key={item.key}
-                              className="flex items-center justify-between gap-4 px-4 py-3 bg-white dark:bg-zinc-900/50"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                                  {item.label}
-                                </div>
-                                <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                                  {item.desc}
-                                </div>
-                              </div>
-
-                              <div className="inline-flex items-center rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-zinc-950/60 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => adjustCount(item.key, -1)}
-                                  disabled={item.value <= 0}
-                                  className="w-8 h-8 flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 disabled:opacity-30 cursor-pointer"
-                                  aria-label={`- ${item.label}`}
-                                >
-                                  <Minus size={14} />
-                                </button>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={30}
-                                  value={item.value}
-                                  onChange={(e) => {
-                                    const parsed = Math.max(
-                                      0,
-                                      Math.min(30, parseInt(e.target.value || '0', 10) || 0)
-                                    );
-                                    const others = totalQuestions - item.value;
-                                    if (parsed + others <= 40) {
-                                      item.setter(parsed);
-                                    }
-                                  }}
-                                  className="w-11 h-8 text-center text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100 bg-white dark:bg-zinc-900 border-x border-zinc-200 dark:border-white/[0.08] focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => adjustCount(item.key, 1)}
-                                  disabled={totalQuestions >= 40 || item.value >= 30}
-                                  className="w-8 h-8 flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 disabled:opacity-30 cursor-pointer"
-                                  aria-label={`+ ${item.label}`}
-                                >
-                                  <Plus size={14} />
-                                </button>
-                              </div>
-                            </div>
+                        <div aria-hidden="true" className="h-2 rounded-full overflow-hidden flex gap-0.5 my-4 bg-slate-100 dark:bg-zinc-800">
+                          {levels.map(({ key, value }) => value > 0 && (
+                            <span key={key} style={{ flexGrow: value }} className={`basis-0 motion-safe:transition-[flex-grow] duration-300 ${DIFFICULTY_META[key].setupTone}`} />
                           ))}
                         </div>
-                      </section>
-
-                      {/* 3. Time limit */}
-                      <section className="p-5 sm:p-6">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                              {t('quiz.mockTimeLabel')}
-                            </h2>
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                              {t('quiz.mockTimeHint')}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex items-center rounded-lg border border-zinc-200/70 dark:border-white/[0.06] bg-zinc-100 dark:bg-zinc-900 p-1">
-                              {TIME_PRESETS.map((mins) => (
-                                <button
-                                  key={mins}
-                                  type="button"
-                                  onClick={() => setDurationMinutes(mins)}
-                                  className={`px-2.5 py-1 rounded-md text-xs tabular-nums transition-all cursor-pointer ${
-                                    durationMinutes === mins
-                                      ? 'bg-white text-zinc-900 font-semibold shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
-                                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 font-medium'
-                                  }`}
-                                >
-                                  {mins}m
-                                </button>
-                              ))}
-                            </div>
-
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-zinc-950/60">
-                              <input
-                                id="custom-duration"
-                                type="number"
-                                min={1}
-                                max={180}
-                                value={durationMinutes}
-                                onChange={(e) =>
-                                  setDurationMinutes(
-                                    Math.max(1, Math.min(180, parseInt(e.target.value || '1', 10) || 1))
-                                  )
-                                }
-                                className="w-12 text-center text-xs font-semibold tabular-nums text-zinc-900 dark:text-zinc-100 bg-transparent focus:outline-none"
-                              />
-                              <span className="text-xs text-zinc-500 dark:text-zinc-400">{t('common.minutes')}</span>
-                            </div>
-                          </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                          {levels.map(({ key, value, description }) => {
+                            const meta = DIFFICULTY_META[key];
+                            const label = t(`quiz.${key}`);
+                            return (
+                              <div key={key} className="rounded-xl p-3 bg-slate-50/70 border border-slate-200/80 hover:border-slate-300 transition dark:bg-zinc-800/40 dark:border-zinc-800 dark:hover:border-zinc-700">
+                                <div className="flex items-center gap-2 font-semibold">
+                                  <span className={`size-2.5 rounded-full ${meta.setupTone}`} />
+                                  {label}
+                                </div>
+                                <p className={`mt-1 mb-3 ${hint}`}>{description}</p>
+                                <div className="flex h-9 items-center rounded-lg border border-slate-200/90 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+                                  <button className={counterButton} aria-label={t('quiz.mockDecrease', { label })}
+                                    disabled={!value} onClick={() => adjustCount(key, -1)}>
+                                    <Minus size={15} />
+                                  </button>
+                                  <input
+                                    type="number" min={0} max={Math.min(30, 40 - totalQuestions + value)}
+                                    aria-label={label} value={value}
+                                    onChange={(e) => adjustCount(key, (parseInt(e.target.value, 10) || 0) - value)}
+                                    className="h-full min-w-0 flex-1 bg-transparent text-center font-semibold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                                  />
+                                  <button className={counterButton} aria-label={t('quiz.mockIncrease', { label })}
+                                    disabled={totalQuestions >= 40 || value >= 30} onClick={() => adjustCount(key, 1)}>
+                                    <Plus size={15} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </section>
-                    </div>
 
-                    {/* Right: Minimal Exam Summary Ticket */}
-                    <aside className="lg:col-span-4 lg:sticky lg:top-6 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-xl p-5 sm:p-6 space-y-5">
-                      <div>
-                        <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                          {t('quiz.mockSummaryTitle')}
-                        </h2>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                          {t('quiz.mockSummarySubtitle')}
-                        </p>
-                      </div>
+                      <section className={`${card} flex flex-wrap items-center justify-between gap-3`}>
+                        <Step number="03" title={t('quiz.mockTimeLabel')} subtitle={t('quiz.mockTimeHint')} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {TIME_PRESETS.map((minutes) => (
+                            <button
+                              key={minutes}
+                              aria-pressed={minutes === durationMinutes}
+                              onClick={() => setDurationMinutes(minutes)}
+                              className={`h-9 rounded-full border px-2.5 text-xs cursor-pointer transition ${
+                                minutes === durationMinutes
+                                  ? 'bg-sky-50 text-sky-700 border-sky-200 font-semibold dark:bg-sky-500/10 dark:border-sky-500/40 dark:text-sky-300'
+                                  : 'border-slate-200 hover:border-sky-400 dark:border-white/10 dark:hover:border-sky-500'
+                              }`}
+                            >
+                              {minutes}{t('quiz.mockMinuteShort')}
+                            </button>
+                          ))}
+                          <label className="flex h-9 items-center rounded-lg border border-slate-200 dark:border-white/10 px-2 focus-within:border-sky-500">
+                            <input type="number" min={1} max={180} value={durationMinutes}
+                              aria-label={t('quiz.mockTimeLabel')}
+                              onChange={(e) => setDurationMinutes(Math.max(1, Math.min(180, parseInt(e.target.value, 10) || 1)))}
+                              className="w-11 bg-transparent text-center font-semibold outline-none" />
+                            <span className={hint}>{t('common.minutes')}</span>
+                          </label>
+                        </div>
+                      </section>
+                    </fieldset>
 
-                      <dl className="space-y-3 text-sm border-y border-zinc-100 dark:border-white/[0.06] py-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <dt className="text-xs text-zinc-500 dark:text-zinc-400 shrink-0">{t('quiz.mockSummarySubject')}</dt>
-                          <dd className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 text-right">
-                            {selectedSubject ? selectedSubject.title : '—'}
+                    <aside className={`${card} lg:col-span-4 lg:sticky lg:top-6`}>
+                      <h2 className="text-base font-semibold">{t('quiz.mockSummaryTitle')}</h2>
+                      <dl className="my-5 space-y-4 border-y border-slate-100 py-5 dark:border-white/[0.06] [&_dt]:text-zinc-500 dark:[&_dt]:text-zinc-400">
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <dt>{t('quiz.mockSummarySubject')}</dt>
+                          <dd className="flex items-center gap-2 font-semibold min-w-0">
+                            {selectedSubject && <SubjectDot subject={selectedSubject} />}
+                            <span className="break-words min-w-0">{selectedSubject?.title ?? '—'}</span>
                           </dd>
                         </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('quiz.mockSummaryTotal')}</dt>
-                          <dd className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                            {totalQuestions} {t('common.questions')}
-                          </dd>
+                        <div className="flex items-center justify-between">
+                          <dt>{t('quiz.mockSummaryTotal')}</dt>
+                          <dd className="text-lg font-bold tabular-nums">{totalQuestions}</dd>
                         </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('quiz.mockSummaryBreakdown')}</dt>
-                          <dd className="text-xs text-zinc-600 dark:text-zinc-300 tabular-nums">
-                            {easyCount} {t('quiz.easy')} · {mediumCount} {t('quiz.medium')} · {hardCount} {t('quiz.hard')}
-                          </dd>
+                        <div className="flex items-center justify-between">
+                          <dt>{t('quiz.mockSummaryDuration')}</dt>
+                          <dd className="font-semibold">{durationMinutes} {t('common.minutes')}</dd>
                         </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('quiz.mockSummaryDuration')}</dt>
-                          <dd className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                            {durationMinutes} {t('common.minutes')}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-xs text-zinc-500 dark:text-zinc-400">{t('quiz.mockSummaryFormat')}</dt>
-                          <dd className="text-xs text-zinc-600 dark:text-zinc-300">
-                            {t('quiz.mockSummaryFormatValue')}
+                        <div>
+                          <dt>{t('quiz.mockSummaryBreakdown')}</dt>
+                          <dd className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                            {levels.map(({ key, value }) => (
+                              <span key={key} className="inline-flex items-center gap-1.5 text-sm font-medium tabular-nums">
+                                <span className={`size-2.5 rounded-full ${DIFFICULTY_META[key].setupTone}`} />
+                                {value} {key === 'medium' ? t('quiz.mockMediumShort') : t(`quiz.${key}`)}
+                              </span>
+                            ))}
                           </dd>
                         </div>
                       </dl>
-
-                      <div className="space-y-2.5">
-                        <button
-                          type="button"
-                          onClick={handleStartExam}
-                          disabled={
-                            isGenerating ||
-                            !selectedSubject ||
-                            (selectedSubject.totalDocuments ?? 0) === 0 ||
-                            totalQuestions < 1
-                          }
-                          className="w-full h-11 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {isGenerating ? (
-                            <>
-                              <Loader2 size={16} className="animate-spin" />
-                              <span>{t('quiz.mockGenerating')}</span>
-                            </>
-                          ) : (
-                            <>
-                              <Play size={15} />
-                              <span>{t('quiz.mockStartButton')}</span>
-                            </>
-                          )}
-                        </button>
-
-                        {selectedSubject && (selectedSubject.totalDocuments ?? 0) === 0 && (
-                          <p className="text-xs text-rose-600 dark:text-rose-400 text-center">
-                            {t('quiz.mockNoDocsWarning')}
-                          </p>
-                        )}
-                      </div>
+                      {!selectedSubject && <p className="mb-4 text-xs text-amber-700 dark:text-amber-300">{t('quiz.mockNoDocsWarning')}</p>}
+                      <button
+                        onClick={handleStartExam}
+                        disabled={isGenerating || !selectedSubject || totalQuestions < 1}
+                        aria-busy={isGenerating}
+                        className="flex items-center justify-center gap-2 w-full h-11 rounded-xl font-semibold bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
+                        {t(isGenerating ? 'quiz.mockGenerating' : 'quiz.mockStartButton')}
+                      </button>
                     </aside>
                   </div>
                 )}
@@ -748,9 +971,16 @@ function MockExamPageContent() {
                 {/* Sticky Exam Header Bar */}
                 <div className="sticky top-0 z-20 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xs border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl px-4 sm:px-5 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
                   <div className="min-w-0">
-                    <h2 className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                      {exam.subjectTitle}
-                    </h2>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h2 className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                        {exam.subjectTitle}
+                      </h2>
+                      {isRetrySession && (
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200/70 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25 shrink-0 tabular-nums">
+                          {t('quiz.mockRetryModeBadge', { count: exam.totalQuestions })}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">
                       {t('quiz.mockAnswered', { answered: answeredCount, total: exam.totalQuestions })}
                       {flaggedIds.size > 0 && (
@@ -759,19 +989,40 @@ function MockExamPageContent() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
-                    {/* Live Countdown Timer */}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {isRetrySession && (
+                      <button
+                        type="button"
+                        onClick={() => setIsUntimedPractice((prev) => !prev)}
+                        className={`h-10 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          isUntimedPractice
+                            ? 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30'
+                            : 'bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-300 border-slate-200/80 dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        <InfinityIcon size={14} />
+                        <span>{t('quiz.mockRetryUntimedToggle')}</span>
+                      </button>
+                    )}
+
+                    {/* Live Countdown Timer (or Elapsed Stopwatch in Untimed Mode) */}
                     <div
                       className={`px-3.5 py-2 rounded-xl border font-mono text-base font-bold tabular-nums inline-flex items-center gap-2 transition-colors ${
-                        isTimeCritical
-                          ? 'bg-rose-500/10 border-rose-500/40 text-rose-600 dark:text-rose-400 animate-pulse'
-                          : isTimeWarning
-                          ? 'bg-amber-500/10 border-amber-500/40 text-amber-600 dark:text-amber-400'
-                          : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-white/[0.08] text-zinc-900 dark:text-zinc-100'
+                        isUntimedPractice
+                          ? 'bg-slate-50 dark:bg-zinc-950 border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200'
+                          : isTimeCritical
+                            ? 'bg-rose-500/10 border-rose-500/40 text-rose-600 dark:text-rose-400 animate-pulse'
+                            : isTimeWarning
+                              ? 'bg-amber-500/10 border-amber-500/40 text-amber-600 dark:text-amber-400'
+                              : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-white/[0.08] text-zinc-900 dark:text-zinc-100'
                       }`}
                     >
                       <Clock size={16} />
-                      <span>{formatTime(remainingSeconds)}</span>
+                      <span>
+                        {isUntimedPractice
+                          ? formatTime(elapsedSeconds)
+                          : formatTime(remainingSeconds)}
+                      </span>
                     </div>
 
                     <button
@@ -785,9 +1036,9 @@ function MockExamPageContent() {
                 </div>
 
                 {/* Full-height 2-Column Exam Workspace */}
-                <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                <div className="flex-1 flex flex-col lg:flex-row gap-5 items-stretch w-full">
                   {/* Left: Full-screen Current Question Card */}
-                  <div className="lg:col-span-9 xl:col-span-9 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
+                  <div className="flex-1 min-w-0 w-full bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
                     <div className="space-y-6">
                       {/* Question Meta (không hiện mức độ Dễ/TB/Khó lúc đang làm bài) */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-zinc-100 dark:border-white/[0.06]">
@@ -893,7 +1144,7 @@ function MockExamPageContent() {
                   </div>
 
                   {/* Right: Question Navigator Grid */}
-                  <aside className="lg:col-span-3 xl:col-span-3 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-5 flex flex-col justify-between gap-4">
+                  <aside className="w-full lg:w-80 xl:w-96 shrink-0 bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-5 flex flex-col justify-between gap-4">
                     <div className="space-y-4">
                       <div className="flex items-center justify-between">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
@@ -959,89 +1210,224 @@ function MockExamPageContent() {
                 PHASE 3: RESULT & DETAILED REVIEW
                ============================================================ */}
             {phase === 'result' && exam && (
-              <div className="max-w-5xl mx-auto w-full space-y-6 pb-10">
-                {/* Score Summary Card */}
-                <section className="bg-white dark:bg-zinc-900/70 border border-zinc-200/90 dark:border-white/[0.08] rounded-2xl p-6">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                    <div className="flex items-center gap-4">
-                      <div className="w-16 h-16 rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 flex items-center justify-center shrink-0">
-                        <Trophy size={30} />
+              <div className="w-full max-w-none space-y-6 pb-10">
+                {/* Score Summary Card — Tight 2-Row Clean SaaS Layout */}
+                <section className="bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm p-5 space-y-4">
+                  {/* Top Row: Visual Score Ring + Meta (Left) | Compact Icon Stat Strip (Right) */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                    <div className="flex items-center gap-5 min-w-0">
+                      {/* Larger, Sharper Circular SVG Progress Ring (w-20 h-20) */}
+                      <div className="relative w-20 h-20 shrink-0">
+                        <svg viewBox="0 0 80 80" className="w-20 h-20 -rotate-90 overflow-visible">
+                          <circle
+                            cx="40"
+                            cy="40"
+                            r="32"
+                            fill="none"
+                            strokeWidth={6.5}
+                            className="stroke-slate-100 dark:stroke-zinc-800"
+                          />
+                          <circle
+                            cx="40"
+                            cy="40"
+                            r="32"
+                            fill="none"
+                            strokeWidth={6.5}
+                            strokeLinecap="round"
+                            strokeDasharray={2 * Math.PI * 32}
+                            strokeDashoffset={
+                              2 * Math.PI * 32 * (1 - resultStats.percent / 100)
+                            }
+                            className={`transition-all duration-500 ${
+                              resultStats.percent >= 80
+                                ? 'stroke-sky-500 drop-shadow-[0_2px_6px_rgba(14,165,233,0.35)]'
+                                : resultStats.percent >= 50
+                                  ? 'stroke-amber-500 drop-shadow-[0_2px_6px_rgba(245,158,11,0.35)]'
+                                  : 'stroke-rose-500 drop-shadow-[0_2px_6px_rgba(244,63,94,0.32)]'
+                            }`}
+                          />
+                        </svg>
+                        <span className="absolute inset-0 flex items-center justify-center text-base font-extrabold tabular-nums text-slate-900 dark:text-white">
+                          {resultStats.percent}%
+                        </span>
                       </div>
-                      <div>
-                        <div className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                          {t('quiz.mockResultHeader', { subject: exam.subjectTitle })}
-                        </div>
-                        <div className="flex items-baseline gap-2 mt-1">
-                          <span className="text-3xl font-extrabold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                            {resultStats.score10.toFixed(2)}
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100/90 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 border border-slate-200/70 dark:border-zinc-700/70">
+                            <BookOpen size={13} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                            <span className="truncate max-w-[240px]">{exam.subjectTitle}</span>
                           </span>
-                          <span className="text-sm font-medium text-zinc-500 dark:text-zinc-400">{t('quiz.mockScoreUnit')}</span>
-                          <span className="ml-2 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 tabular-nums">
-                            {t('quiz.mockAccuracy', { percent: resultStats.percent })}
+                          {isRetrySession && (
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/70 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25">
+                              {t('quiz.mockRetryHistoryBadge')}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-baseline gap-2 flex-wrap mt-2">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-5xl font-black tracking-tight tabular-nums text-slate-900 dark:text-white leading-none">
+                              {resultStats.score10.toFixed(1)}
+                            </span>
+                            <span className="text-xl font-semibold text-slate-400 dark:text-zinc-500">
+                              / 10
+                            </span>
+                          </div>
+
+                          <span
+                            className={`text-xs font-semibold px-2.5 py-0.5 rounded-md border self-center ${
+                              resultStats.percent >= 80
+                                ? 'bg-sky-50 text-sky-700 border-sky-200/70 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/25'
+                                : resultStats.percent >= 50
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/25'
+                                  : 'bg-rose-50 text-rose-600 border-rose-200/70 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/25'
+                            }`}
+                          >
+                            {resultStats.percent >= 80
+                              ? lang === 'en'
+                                ? 'Excellent'
+                                : 'Xuất sắc'
+                              : resultStats.percent >= 50
+                                ? lang === 'en'
+                                  ? 'Good'
+                                  : 'Khá'
+                                : lang === 'en'
+                                  ? 'Needs review'
+                                  : 'Cần ôn thêm'}
                           </span>
                         </div>
-                        <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
-                          <span>
-                            {t('quiz.mockTimeSpent')}{' '}
-                            <strong className="text-zinc-900 dark:text-zinc-100 tabular-nums">
+
+                        <div className="text-sm text-slate-500 dark:text-zinc-400 flex flex-wrap items-center gap-3 mt-1.5 tabular-nums">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Clock size={14} className="text-slate-400 dark:text-zinc-500 shrink-0" />
+                            <span>
                               {formatTime(elapsedSeconds)} / {exam.durationMinutes}:00
-                            </strong>
+                            </span>
                           </span>
-                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                            {t('quiz.mockCorrect', { count: resultStats.correct })}
+                          <span className="inline-flex items-center gap-1.5">
+                            <Target size={14} className="text-slate-400 dark:text-zinc-500 shrink-0" />
+                            <span>
+                              {lang === 'en'
+                                ? `${resultStats.correct}/${exam.totalQuestions} correct`
+                                : `${resultStats.correct}/${exam.totalQuestions} câu đúng`}
+                            </span>
                           </span>
-                          <span className="text-rose-600 dark:text-rose-400 font-medium">
-                            {t('quiz.mockWrong', { count: resultStats.wrong })}
-                          </span>
-                          <span>{t('quiz.mockUnanswered', { count: resultStats.unanswered })}</span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5 shrink-0">
+                    {/* Right: Compact 3-Column Stat Strip with Icons */}
+                    <div className="grid grid-cols-3 divide-x divide-slate-200/70 dark:divide-zinc-800 bg-slate-50/70 dark:bg-zinc-800/40 rounded-xl border border-slate-200/60 dark:border-zinc-800 px-2 py-2.5 lg:min-w-[290px] shrink-0">
+                      <div className="px-3 text-center">
+                        <div className="inline-flex items-center justify-center gap-1 text-xs text-slate-500 dark:text-zinc-400">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                          <span>{lang === 'en' ? 'Correct' : 'Đúng'}</span>
+                        </div>
+                        <div className="mt-1 text-lg font-bold tabular-nums text-slate-900 dark:text-zinc-100 leading-none">
+                          {resultStats.correct}
+                        </div>
+                      </div>
+
+                      <div className="px-3 text-center">
+                        <div className="inline-flex items-center justify-center gap-1 text-xs text-slate-500 dark:text-zinc-400">
+                          <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                          <span>{lang === 'en' ? 'Wrong' : 'Sai'}</span>
+                        </div>
+                        <div className="mt-1 text-lg font-bold tabular-nums text-slate-900 dark:text-zinc-100 leading-none">
+                          {resultStats.wrong}
+                        </div>
+                      </div>
+
+                      <div className="px-3 text-center">
+                        <div className="inline-flex items-center justify-center gap-1 text-xs text-slate-500 dark:text-zinc-400">
+                          <MinusCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>{lang === 'en' ? 'Skipped' : 'Bỏ trống'}</span>
+                        </div>
+                        <div className="mt-1 text-lg font-bold tabular-nums text-slate-900 dark:text-zinc-100 leading-none">
+                          {resultStats.unanswered}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bottom Row: Compact Difficulty Pills (Left) | Action Buttons (Right) */}
+                  <div className="pt-4 border-t border-slate-100 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(['easy', 'medium', 'hard'] as Difficulty[]).map((diff) => {
+                        const stat = resultStats.byDiff[diff];
+                        const meta = DIFFICULTY_META[diff];
+                        const pct =
+                          stat.total > 0
+                            ? Math.round((stat.correct / stat.total) * 100)
+                            : 0;
+                        return (
+                          <div
+                            key={diff}
+                            className="bg-slate-50 dark:bg-zinc-800/50 border border-slate-200/70 dark:border-zinc-700/70 rounded-lg px-2.5 py-1.5 inline-flex items-center gap-2 text-xs"
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dotClass}`}
+                            />
+                            <span className="font-medium text-slate-600 dark:text-zinc-300">
+                              {t(`quiz.${diff}`)}
+                            </span>
+                            <span className="w-10 h-1.5 rounded-full bg-slate-200/80 dark:bg-zinc-700 overflow-hidden shrink-0">
+                              <span
+                                style={{ width: `${pct}%` }}
+                                className={`block h-full rounded-full transition-all duration-300 ${meta.dotClass}`}
+                              />
+                            </span>
+                            <span className="font-semibold tabular-nums text-slate-900 dark:text-zinc-100">
+                              {stat.correct}/{stat.total}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {resultStats.wrong + resultStats.unanswered > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => startRetryWrongSession(exam, answers)}
+                          className="bg-gradient-to-b from-sky-400 to-sky-500 hover:to-sky-600 text-white shadow-sm shadow-sky-500/20 rounded-xl h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          <RotateCcw size={13} />
+                          <span>
+                            {t('quiz.mockRetryWrongBtn', {
+                              count: resultStats.wrong + resultStats.unanswered,
+                            })}
+                          </span>
+                        </button>
+                      )}
+                      {isReviewingFromHistory && (
+                        <button
+                          type="button"
+                          onClick={handleBackToHistory}
+                          className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 rounded-xl h-9 px-3.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <ArrowLeft size={13} />
+                          <span>{t('quiz.mockHistoryBackBtn')}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={handleRetakeSameExam}
-                        className="h-9 px-3.5 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 rounded-xl h-9 px-3.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
-                        <RotateCcw size={14} />
+                        <RefreshCw size={13} />
                         <span>{t('quiz.mockRetakeSame')}</span>
                       </button>
                       <button
                         type="button"
                         onClick={handleNewExam}
-                        className="h-9 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-xl h-9 px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Plus size={14} />
                         <span>{t('quiz.mockCreateNew')}</span>
                       </button>
                     </div>
-                  </div>
-
-                  {/* Difficulty Breakdown */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5 pt-5 border-t border-zinc-100 dark:border-white/[0.06]">
-                    {(['easy', 'medium', 'hard'] as Difficulty[]).map((diff) => {
-                      const stat = resultStats.byDiff[diff];
-                      const meta = DIFFICULTY_META[diff];
-                      const pct = stat.total > 0 ? Math.round((stat.correct / stat.total) * 100) : 0;
-                      return (
-                        <div
-                          key={diff}
-                          className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/70 dark:border-white/[0.06] flex items-center justify-between"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className={`w-2.5 h-2.5 rounded-full ${meta.dotClass}`} />
-                            <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                              {t(`quiz.${diff}`)}
-                            </span>
-                          </div>
-                          <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                            {stat.correct}/{stat.total}{' '}
-                            <span className="text-zinc-500 dark:text-zinc-400 font-normal">({pct}%)</span>
-                          </div>
-                        </div>
-                      );
-                    })}
                   </div>
                 </section>
 
@@ -1092,12 +1478,11 @@ function MockExamPageContent() {
                             <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
                               {t('quiz.mockQuestionOf', { current: idx + 1, total: exam.totalQuestions })}
                             </span>
-                            <span
-                              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                                DIFFICULTY_META[q.difficulty].badgeClass
-                              }`}
-                            >
-                              {t(`quiz.${q.difficulty}`)}
+                            <span className={DIFFICULTY_BADGE_CLASS}>
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${DIFFICULTY_META[q.difficulty].dotClass}`}
+                              />
+                              <span>{t(`quiz.${q.difficulty}`)}</span>
                             </span>
                             {status === 'correct' && (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
@@ -1127,36 +1512,52 @@ function MockExamPageContent() {
 
                         <RichText content={q.question} className="text-sm font-medium text-zinc-900 dark:text-zinc-100 leading-6" />
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                           {q.options.map((opt, optIdx) => {
                             const letter = String.fromCharCode(65 + optIdx);
                             const isUserPick = chosenId === opt.id;
                             const isRight = opt.isCorrect;
 
-                            let optionStyle =
-                              'bg-zinc-50 dark:bg-zinc-950/60 border-zinc-200/80 dark:border-white/[0.06] text-zinc-600 dark:text-zinc-400';
-                            if (isRight) {
-                              optionStyle =
-                                'bg-emerald-500/10 border-emerald-500/40 text-emerald-800 dark:text-emerald-200 font-medium';
-                            } else if (isUserPick && !isRight) {
-                              optionStyle =
-                                'bg-rose-500/10 border-rose-500/40 text-rose-800 dark:text-rose-200 font-medium';
-                            }
+                            const containerClass = isRight
+                              ? 'bg-white dark:bg-zinc-900 border-emerald-500/40 dark:border-emerald-500/30 shadow-sm'
+                              : isUserPick
+                                ? 'bg-white dark:bg-zinc-900 border-rose-300/80 dark:border-rose-500/30'
+                                : 'bg-slate-50/50 dark:bg-zinc-900/40 border-slate-200/60 dark:border-zinc-800/60 opacity-[0.65]';
+
+                            const letterBadgeClass = isRight
+                              ? 'bg-emerald-600 text-white'
+                              : isUserPick
+                                ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400'
+                                : 'bg-slate-100 text-slate-500 dark:bg-zinc-800 dark:text-zinc-400';
+
+                            const textClass = isRight
+                              ? 'text-slate-800 dark:text-zinc-200 font-medium'
+                              : 'text-slate-600 dark:text-zinc-400';
 
                             return (
                               <div
                                 key={opt.id}
-                                className={`p-3 rounded-xl border text-xs sm:text-sm flex items-start gap-2.5 ${optionStyle}`}
+                                className={`flex items-start gap-3 p-3.5 rounded-xl border transition ${containerClass}`}
                               >
-                                <span className="font-bold shrink-0">{letter}.</span>
-                                <div className="flex-1">
+                                <span
+                                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${letterBadgeClass}`}
+                                >
+                                  {letter}
+                                </span>
+                                <div className={`flex-1 min-w-0 pt-0.5 ${textClass}`}>
                                   <RichText content={opt.text} className="text-xs sm:text-sm leading-5" />
                                 </div>
                                 {isRight && (
-                                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />
+                                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 shrink-0 pt-1 whitespace-nowrap">
+                                    <Check size={14} strokeWidth={2.5} />
+                                    <span>{lang === 'en' ? 'Correct' : 'Đáp án đúng'}</span>
+                                  </span>
                                 )}
                                 {isUserPick && !isRight && (
-                                  <XCircle size={15} className="text-rose-600 shrink-0 mt-0.5" />
+                                  <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-500 dark:text-rose-400 shrink-0 pt-1 whitespace-nowrap">
+                                    <X size={14} strokeWidth={2.5} />
+                                    <span>{lang === 'en' ? 'Your answer' : 'Bạn chọn'}</span>
+                                  </span>
                                 )}
                               </div>
                             );
@@ -1186,14 +1587,62 @@ function MockExamPageContent() {
         isOpen={isSubmitModalOpen}
         title={t('quiz.mockConfirmTitle')}
         description={
-          exam
-            ? t('quiz.mockAnswered', { answered: answeredCount, total: exam.totalQuestions })
-            : ''
+          exam ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/90 dark:bg-zinc-800/60 border border-slate-200/70 dark:border-white/[0.06] px-3.5 py-2.5">
+                <span className="text-xs font-medium text-slate-600 dark:text-zinc-300">
+                  {lang === 'en' ? 'Answered questions' : 'Tiến độ làm bài'}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-xs font-bold tabular-nums ${
+                    answeredCount < exam.totalQuestions
+                      ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
+                      : 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
+                  }`}
+                >
+                  {answeredCount}/{exam.totalQuestions}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-zinc-400">
+                {answeredCount < exam.totalQuestions
+                  ? lang === 'en'
+                    ? `${exam.totalQuestions - answeredCount} unanswered question(s) remaining. Submit anyway?`
+                    : `Còn ${exam.totalQuestions - answeredCount} câu chưa chọn đáp án. Bạn vẫn muốn nộp bài chứ?`
+                  : lang === 'en'
+                    ? 'You have answered all questions and are ready to submit.'
+                    : 'Bạn đã hoàn thành toàn bộ câu hỏi và sẵn sàng nộp bài.'}
+              </p>
+            </div>
+          ) : (
+            ''
+          )
         }
         confirmLabel={t('quiz.mockConfirmSubmitNow')}
-        variant="primary"
+        cancelLabel={t('common.cancel')}
+        variant={
+          exam && answeredCount < exam.totalQuestions ? 'warning' : 'primary'
+        }
         onConfirm={() => finishExam(false)}
         onCancel={() => setIsSubmitModalOpen(false)}
+      />
+
+      {/* Confirm Delete Exam Attempt Modal */}
+      <ConfirmModal
+        isOpen={Boolean(pendingDeleteAttempt)}
+        title={t('quiz.mockHistoryDeleteTitle')}
+        description={
+          pendingDeleteAttempt
+            ? t('quiz.mockHistoryDeleteDesc', {
+                subject: pendingDeleteAttempt.subjectName,
+              })
+            : ''
+        }
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        variant="danger"
+        isLoading={isDeletingAttempt}
+        onConfirm={() => void handleConfirmDeleteAttempt()}
+        onCancel={() => !isDeletingAttempt && setPendingDeleteAttempt(null)}
       />
     </div>
   );

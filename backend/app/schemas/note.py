@@ -8,6 +8,7 @@ class NoteCreate(BaseModel):
     content: str = Field(default="")
     document_id: str | None = None
     upsert_by_document: bool = False
+    subject_id: str | None = None
 
 
 class NoteUpdate(BaseModel):

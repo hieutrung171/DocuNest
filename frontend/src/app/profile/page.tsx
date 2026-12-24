@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   BookOpen,
   FileText,
-  HelpCircle,
+  ClipboardCheck,
   CheckCircle2,
   Calendar,
   Settings,
@@ -22,18 +22,15 @@ import { Header } from '@/components/layout/Header';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { resolveMediaUrl, subjectsApi, usersApi } from '@/lib/api';
+import { SUBJECT_PALETTE } from '@/lib/subjectColors';
 import type { Subject, UserStats } from '@/types';
 
 const AVATAR_COLORS = [
-  '#0D9488', // Teal
-  '#2563EB', // Blue
-  '#4F46E5', // Indigo
-  '#7C3AED', // Violet
-  '#059669', // Emerald
-  '#D97706', // Amber
-  '#E11D48', // Rose
-  '#334155', // Slate
-];
+  ...SUBJECT_PALETTE,
+  '#52525b', // zinc
+] as const;
+
+const LEGACY_TEAL_HEX = new Set(['#0d9488', '#14b8a6', '#0f766e', '#00897b']);
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5MB
@@ -44,6 +41,14 @@ interface ToastState {
   message: string;
 }
 
+function normalizeInitialAvatarColor(raw?: string | null): string {
+  const cleaned = (raw || '').trim().toLowerCase();
+  if (!cleaned || LEGACY_TEAL_HEX.has(cleaned)) {
+    return SUBJECT_PALETTE[0];
+  }
+  return raw!.trim();
+}
+
 export default function ProfilePage() {
   const router = useRouter();
   const { user, isLoading: isAuthLoading, updateUserState } = useAuth();
@@ -52,7 +57,6 @@ export default function ProfilePage() {
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(true);
@@ -62,7 +66,7 @@ export default function ProfilePage() {
   const [username, setUsername] = useState('');
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [copiedUsername, setCopiedUsername] = useState(false);
-  const [avatarColor, setAvatarColor] = useState('#0D9488');
+  const [avatarColor, setAvatarColor] = useState<string>(SUBJECT_PALETTE[0]);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isRemovingAvatar, setIsRemovingAvatar] = useState(false);
@@ -81,7 +85,7 @@ export default function ProfilePage() {
       setName(user.name || '');
       setUsername(user.username || '');
       setUsernameError(null);
-      setAvatarColor(user.avatar_color || '#0D9488');
+      setAvatarColor(normalizeInitialAvatarColor(user.avatar_color));
     }
   }, [user]);
 
@@ -239,22 +243,25 @@ export default function ProfilePage() {
   };
 
   const normalizedInputUsername = username.trim().replace(/^@+/, '').toLowerCase();
+  const initialAvatarColor = normalizeInitialAvatarColor(user?.avatar_color);
   const hasChanges = Boolean(
     user &&
       (name.trim() !== user.name ||
         normalizedInputUsername !== user.username ||
-        avatarColor !== (user.avatar_color || '#0D9488'))
+        avatarColor.toLowerCase() !== initialAvatarColor.toLowerCase())
   );
 
   if (isAuthLoading || !user) {
     return (
-      <div className="min-h-screen bg-canvas flex items-center justify-center">
-        <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-[#F4F7FB] dark:bg-zinc-950 flex items-center justify-center">
+        <div className="w-5 h-5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
   const resolvedAvatar = resolveMediaUrl(user.avatar_url);
+  const displayName = name.trim() || user.name;
+  const displayUsername = normalizedInputUsername || user.username;
 
   return (
     <div className="dms-app-layout">
@@ -276,22 +283,22 @@ export default function ProfilePage() {
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
             <div
-              className={`flex items-center gap-2.5 px-4 py-3 rounded-lg border text-xs font-medium shadow-md bg-surface ${
+              className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border text-xs font-medium shadow-lg bg-white dark:bg-zinc-900 ${
                 toast.type === 'success'
-                  ? 'border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                  : 'border-red-300 dark:border-red-800 text-red-600 dark:text-red-400'
+                  ? 'border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300'
+                  : 'border-rose-200 dark:border-rose-800/70 text-rose-600 dark:text-rose-400'
               }`}
             >
               {toast.type === 'success' ? (
-                <CheckCircle2 size={15} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 size={15} className="shrink-0 text-emerald-500" />
               ) : (
-                <AlertCircle size={15} className="shrink-0 text-red-500" />
+                <AlertCircle size={15} className="shrink-0 text-rose-500" />
               )}
               <span>{toast.message}</span>
               <button
                 type="button"
                 onClick={() => setToast(null)}
-                className="ml-2 text-text-muted hover:text-text-primary cursor-pointer"
+                className="ml-2 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 cursor-pointer"
               >
                 <X size={13} />
               </button>
@@ -299,151 +306,167 @@ export default function ProfilePage() {
           </div>
         )}
 
-        <div className="dms-content-wrapper">
-          <main className="dms-main-view">
-            <div className="max-w-3xl mx-auto w-full py-2 space-y-6 pb-12 shrink-0">
-              {/* Page Heading */}
-              <div className="flex items-start justify-between gap-4 border-b border-border-subtle pb-5">
+        <div className="dms-content-wrapper bg-[#F4F7FB] dark:bg-zinc-950">
+          <main className="dms-main-view bg-[#F4F7FB] dark:bg-zinc-950">
+            <div className="w-full max-w-none space-y-6 pb-12 shrink-0">
+              {/* Header */}
+              <div className="flex items-start justify-between gap-4">
                 <div>
-                  <h1 className="text-xl font-semibold tracking-tight text-text-primary">
+                  <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
                     {t('profile.pageTitle')}
                   </h1>
-                  <p className="text-xs text-text-secondary mt-1">
+                  <p className="text-sm text-slate-500 dark:text-zinc-400 mt-1">
                     {t('profile.pageSubtitle')}
                   </p>
                 </div>
                 <Link
                   href="/settings"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default bg-surface text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors shrink-0"
+                  className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-700 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors shrink-0 shadow-sm"
                 >
-                  <Settings size={14} />
+                  <Settings size={15} className="text-slate-500 dark:text-zinc-400" />
                   <span>{t('profile.settingsBtn')}</span>
                 </Link>
               </div>
 
-              {/* Real Learning Statistics */}
-              <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="bg-surface border border-border-default rounded-lg p-4">
-                  <div className="flex items-center justify-between text-text-secondary mb-2">
-                    <span className="text-xs font-medium">{t('profile.statSubjects')}</span>
-                    <BookOpen size={15} className="text-primary" />
+              {/* 3 KPI Stat Cards */}
+              <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm p-5 flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                      {t('profile.statSubjects')}
+                    </p>
+                    <div className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-50 tabular-nums">
+                      {isLoadingStats ? '—' : stats?.total_subjects ?? 0}
+                    </div>
+                    <p className="text-xs text-slate-400 dark:text-zinc-500 mt-1">
+                      {t('profile.statSubjectsDesc')}
+                    </p>
                   </div>
-                  <div className="text-2xl font-semibold tracking-tight text-text-primary">
-                    {isLoadingStats ? '—' : stats?.total_subjects ?? 0}
+                  <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <BookOpen size={18} />
                   </div>
-                  <p className="text-[11px] text-text-muted mt-1">{t('profile.statSubjectsDesc')}</p>
                 </div>
 
-                <div className="bg-surface border border-border-default rounded-lg p-4">
-                  <div className="flex items-center justify-between text-text-secondary mb-2">
-                    <span className="text-xs font-medium">{t('profile.statDocuments')}</span>
-                    <FileText size={15} className="text-primary" />
+                <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm p-5 flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                      {t('profile.statDocuments')}
+                    </p>
+                    <div className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-50 tabular-nums">
+                      {isLoadingStats ? '—' : stats?.total_documents ?? 0}
+                    </div>
+                    <p className="text-xs text-slate-400 dark:text-zinc-500 mt-1">
+                      {t('profile.statDocumentsDesc')}
+                    </p>
                   </div>
-                  <div className="text-2xl font-semibold tracking-tight text-text-primary">
-                    {isLoadingStats ? '—' : stats?.total_documents ?? 0}
+                  <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <FileText size={18} />
                   </div>
-                  <p className="text-[11px] text-text-muted mt-1">{t('profile.statDocumentsDesc')}</p>
                 </div>
 
-                <div className="bg-surface border border-border-default rounded-lg p-4">
-                  <div className="flex items-center justify-between text-text-secondary mb-2">
-                    <span className="text-xs font-medium">{t('profile.statQuizFlashcard')}</span>
-                    <HelpCircle size={15} className="text-primary" />
+                <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm p-5 flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+                      {t('profile.statMockExams')}
+                    </p>
+                    <div className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-zinc-50 tabular-nums">
+                      {isLoadingStats ? '—' : stats?.total_mock_exams ?? 0}
+                    </div>
+                    <p className="text-xs text-slate-400 dark:text-zinc-500 mt-1">
+                      {t('profile.statMockExamsDesc')}
+                    </p>
                   </div>
-                  <div className="text-2xl font-semibold tracking-tight text-text-primary">
-                    {isLoadingStats
-                      ? '—'
-                      : (stats?.total_quizzes ?? 0) + (stats?.total_flashcards ?? 0)}
+                  <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <ClipboardCheck size={18} />
                   </div>
-                  <p className="text-[11px] text-text-muted mt-1">{t('profile.statQuizFlashcardDesc')}</p>
                 </div>
               </section>
 
-              {/* Profile Form Card */}
+              {/* 2-Column Profile Body */}
               <form
                 onSubmit={handleSaveProfile}
-                className="bg-surface border border-border-default rounded-lg divide-y divide-border-subtle"
+                className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
               >
-                {/* Avatar Section */}
-                <div className="p-6 space-y-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+                {/* Left Card (4 cols): Avatar & Identity */}
+                <div className="lg:col-span-4 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm p-6 space-y-6">
+                  <div className="flex flex-col items-center text-center">
                     <div
-                      className="w-16 h-16 rounded-full text-white flex items-center justify-center text-2xl font-semibold shrink-0 overflow-hidden border border-black/5"
+                      className="w-20 h-20 rounded-2xl ring-4 ring-slate-100 dark:ring-zinc-800 text-white flex items-center justify-center text-2xl font-bold shrink-0 overflow-hidden shadow-sm"
                       style={{ backgroundColor: avatarColor }}
                     >
                       {resolvedAvatar ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={resolvedAvatar}
-                          alt={name || user.name}
+                          alt={displayName}
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        (name.trim() || user.name).charAt(0).toUpperCase()
+                        displayName.charAt(0).toUpperCase()
                       )}
                     </div>
 
-                    <div className="space-y-2.5 flex-1">
-                      <div>
-                        <h2 className="text-sm font-semibold text-text-primary">
-                          {t('profile.avatarTitle')}
-                        </h2>
-                        <p className="text-xs text-text-secondary">
-                          {t('profile.avatarDesc')}
-                        </p>
-                      </div>
+                    <h2 className="mt-4 text-base font-bold text-slate-900 dark:text-zinc-50 truncate max-w-full">
+                      {displayName}
+                    </h2>
+                    <p className="text-xs font-mono text-slate-500 dark:text-zinc-400 mt-0.5 truncate max-w-full">
+                      @{displayUsername}
+                    </p>
 
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,image/gif"
-                          onChange={handleAvatarFileChange}
-                          className="hidden"
-                        />
+                    <p className="mt-2.5 text-xs text-slate-400 dark:text-zinc-500 leading-relaxed max-w-[260px]">
+                      {t('profile.avatarDesc')}
+                    </p>
+
+                    <div className="mt-4 flex items-center justify-center gap-2 flex-wrap w-full">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={handleAvatarFileChange}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={isUploadingAvatar || isRemovingAvatar}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-9 px-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {isUploadingAvatar ? (
+                          <div className="w-3.5 h-3.5 border-2 border-slate-400 border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <Upload size={13} />
+                        )}
+                        <span>
+                          {isUploadingAvatar
+                            ? t('profile.uploadingImageBtn')
+                            : t('profile.chooseImageBtn')}
+                        </span>
+                      </button>
+
+                      {resolvedAvatar && (
                         <button
                           type="button"
                           disabled={isUploadingAvatar || isRemovingAvatar}
-                          onClick={() => fileInputRef.current?.click()}
-                          className="h-8 px-3 rounded-md border border-border-default bg-canvas hover:bg-surface-hover text-xs font-medium text-text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          onClick={handleRemoveAvatar}
+                          className="h-9 px-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-200 dark:hover:border-rose-800/70 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-medium text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                         >
-                          {isUploadingAvatar ? (
-                            <div className="w-3.5 h-3.5 border-2 border-text-muted border-t-transparent rounded-full animate-spin" />
-                          ) : (
-                            <Upload size={13} />
-                          )}
+                          <Trash2 size={13} />
                           <span>
-                            {isUploadingAvatar
-                              ? t('profile.uploadingImageBtn')
-                              : t('profile.chooseImageBtn')}
+                            {isRemovingAvatar
+                              ? t('profile.removingImageBtn')
+                              : t('profile.removeImageBtn')}
                           </span>
                         </button>
-
-                        {resolvedAvatar && (
-                          <button
-                            type="button"
-                            disabled={isUploadingAvatar || isRemovingAvatar}
-                            onClick={handleRemoveAvatar}
-                            className="h-8 px-3 rounded-md border border-border-default bg-canvas hover:bg-red-50 dark:hover:bg-red-950/30 hover:border-red-300 dark:hover:border-red-800 hover:text-red-600 dark:hover:text-red-400 text-xs font-medium text-text-secondary inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            <Trash2 size={13} />
-                            <span>
-                              {isRemovingAvatar
-                                ? t('profile.removingImageBtn')
-                                : t('profile.removeImageBtn')}
-                            </span>
-                          </button>
-                        )}
-                      </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* Avatar Background Color Picker */}
-                  <div className="pt-1">
-                    <label className="block text-xs font-medium text-text-secondary mb-2">
+                  {/* Avatar Fallback Color Swatches */}
+                  <div className="pt-5 border-t border-slate-100 dark:border-zinc-800/80">
+                    <label className="block text-xs font-medium text-slate-500 dark:text-zinc-400 mb-3 text-center">
                       {t('profile.avatarColorLabel')}
                     </label>
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center justify-center gap-2.5 flex-wrap">
                       {AVATAR_COLORS.map((color) => {
                         const isSelected = avatarColor.toLowerCase() === color.toLowerCase();
                         return (
@@ -452,14 +475,15 @@ export default function ProfilePage() {
                             type="button"
                             onClick={() => setAvatarColor(color)}
                             title={color}
-                            className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-transform ${
+                            aria-label={color}
+                            className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-transform ${
                               isSelected
-                                ? 'ring-2 ring-offset-2 ring-offset-surface ring-text-primary scale-105'
+                                ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-zinc-900 ring-slate-900 dark:ring-zinc-100 scale-105'
                                 : 'hover:scale-105'
                             }`}
                             style={{ backgroundColor: color }}
                           >
-                            {isSelected && <Check size={12} className="text-white" strokeWidth={3} />}
+                            {isSelected && <Check size={13} className="text-white" strokeWidth={3} />}
                           </button>
                         );
                       })}
@@ -467,137 +491,148 @@ export default function ProfilePage() {
                   </div>
                 </div>
 
-                {/* Basic Information Section */}
-                <div className="p-6 space-y-4">
-                  {/* Display Name */}
-                  <div>
-                    <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                      {t('profile.fullNameLabel')}
-                    </label>
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder={t('profile.fullNamePlaceholder')}
-                      maxLength={120}
-                      className="h-10 w-full px-3 text-sm text-text-primary bg-canvas border border-border-default rounded-md placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
-                    />
+                {/* Right Card (8 cols): Account Details Form */}
+                <div className="lg:col-span-8 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm p-6">
+                  <div className="pb-5 mb-5 border-b border-slate-100 dark:border-zinc-800/80">
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-50">
+                      {t('profile.accountDetailsTitle')}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                      {t('profile.accountDetailsDesc')}
+                    </p>
                   </div>
 
-                  {/* Shareable Username with fixed @ prefix & Copy button */}
-                  <div>
-                    <label
-                      htmlFor="profile-username-input"
-                      className="block text-xs font-medium text-text-secondary mb-1.5"
-                    >
-                      {t('profile.usernameLabel')}
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={`flex-1 flex items-center h-10 rounded-md border bg-canvas overflow-hidden transition-colors focus-within:ring-1 ${
-                          usernameError
-                            ? 'border-red-400 focus-within:border-red-500 focus-within:ring-red-500'
-                            : 'border-border-default focus-within:border-primary focus-within:ring-primary'
-                        }`}
+                  <div className="space-y-5">
+                    {/* Display Name */}
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1.5">
+                        {t('profile.fullNameLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder={t('profile.fullNamePlaceholder')}
+                        maxLength={120}
+                        className="h-10 w-full px-3.5 text-sm text-slate-900 dark:text-zinc-100 rounded-xl bg-slate-50/70 dark:bg-zinc-800/60 border border-slate-200/80 dark:border-zinc-700 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:bg-white dark:focus:bg-zinc-900 focus:border-sky-400 focus:ring-4 focus:ring-sky-500/10 transition"
+                      />
+                    </div>
+
+                    {/* Shareable Username with fixed @ prefix & Copy button */}
+                    <div>
+                      <label
+                        htmlFor="profile-username-input"
+                        className="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1.5"
                       >
-                        <span className="h-full px-3 flex items-center justify-center text-sm font-mono text-text-muted bg-surface border-r border-border-subtle select-none">
-                          @
-                        </span>
-                        <input
-                          id="profile-username-input"
-                          type="text"
-                          value={username}
-                          onChange={(e) => {
-                            const val = e.target.value.replace(/^@+/, '').toLowerCase();
-                            setUsername(val);
-                            if (usernameError) setUsernameError(null);
-                          }}
-                          placeholder={t('profile.usernamePlaceholder')}
-                          maxLength={24}
-                          autoComplete="off"
-                          spellCheck={false}
-                          className="flex-1 h-full px-3 text-sm font-mono text-text-primary bg-transparent placeholder:text-text-muted focus:outline-none"
-                        />
+                        {t('profile.usernameLabel')}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={`flex-1 flex items-center h-10 rounded-xl bg-slate-50/70 dark:bg-zinc-800/60 border overflow-hidden transition focus-within:bg-white dark:focus-within:bg-zinc-900 focus-within:ring-4 ${
+                            usernameError
+                              ? 'border-rose-400 focus-within:border-rose-500 focus-within:ring-rose-500/10'
+                              : 'border-slate-200/80 dark:border-zinc-700 focus-within:border-sky-400 focus-within:ring-sky-500/10'
+                          }`}
+                        >
+                          <span className="h-full px-3.5 flex items-center justify-center text-sm font-mono text-slate-400 dark:text-zinc-500 border-r border-slate-200/70 dark:border-zinc-700/80 select-none">
+                            @
+                          </span>
+                          <input
+                            id="profile-username-input"
+                            type="text"
+                            value={username}
+                            onChange={(e) => {
+                              const val = e.target.value.replace(/^@+/, '').toLowerCase();
+                              setUsername(val);
+                              if (usernameError) setUsernameError(null);
+                            }}
+                            placeholder={t('profile.usernamePlaceholder')}
+                            maxLength={24}
+                            autoComplete="off"
+                            spellCheck={false}
+                            className="flex-1 h-full px-3 text-sm font-mono text-slate-900 dark:text-zinc-100 bg-transparent placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyUsername()}
+                          title={t('share.copyUsernameBtn')}
+                          className="h-10 px-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-xs font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                        >
+                          {copiedUsername ? (
+                            <>
+                              <Check size={14} className="text-emerald-500" />
+                              <span>{t('profile.copiedUsernameBtn')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={14} className="text-slate-400 dark:text-zinc-500" />
+                              <span>{t('profile.copyUsernameBtn')}</span>
+                            </>
+                          )}
+                        </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyUsername()}
-                        title={t('share.copyUsernameBtn')}
-                        className="h-10 px-3 rounded-md border border-border-default bg-canvas hover:bg-surface-hover text-xs font-medium text-text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                      >
-                        {copiedUsername ? (
-                          <>
-                            <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
-                            <span>{t('profile.copiedUsernameBtn')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={14} className="text-text-muted" />
-                            <span>{t('profile.copyUsernameBtn')}</span>
-                          </>
-                        )}
-                      </button>
+                      {usernameError ? (
+                        <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                          <AlertCircle size={12} className="shrink-0" />
+                          <span>{usernameError}</span>
+                        </p>
+                      ) : (
+                        <p className="mt-1.5 text-xs text-slate-400 dark:text-zinc-500">
+                          {t('profile.usernameRule')}
+                        </p>
+                      )}
                     </div>
 
-                    {usernameError ? (
-                      <p className="mt-1.5 text-xs text-red-600 dark:text-red-400 flex items-center gap-1">
-                        <AlertCircle size={12} className="shrink-0" />
-                        <span>{usernameError}</span>
-                      </p>
-                    ) : (
-                      <p className="mt-1.5 text-[11px] text-text-muted">
-                        {t('profile.usernameRule')}
-                      </p>
-                    )}
-                  </div>
+                    {/* Email (Read-only) */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-medium text-slate-600 dark:text-zinc-300">
+                          {t('profile.emailLabel')}
+                        </label>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300">
+                          <CheckCircle2 size={12} className="text-emerald-500" />
+                          {t('profile.emailVerified')}
+                        </span>
+                      </div>
+                      <input
+                        type="email"
+                        value={user.email}
+                        readOnly
+                        disabled
+                        className="h-10 w-full px-3.5 text-sm text-slate-500 dark:text-zinc-400 rounded-xl bg-slate-100/70 dark:bg-zinc-800/40 border border-slate-200/60 dark:border-zinc-800 cursor-not-allowed"
+                      />
+                    </div>
 
-                  {/* Email (Read-only) */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-medium text-text-secondary">
-                        {t('profile.emailLabel')}
-                      </label>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
-                        <CheckCircle2 size={11} />
-                        {t('profile.emailVerified')}
+                    <div className="pt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                      <Calendar size={14} className="text-slate-400 dark:text-zinc-500" />
+                      <span>
+                        {t('profile.joinedSince')}{' '}
+                        <strong className="font-medium text-slate-700 dark:text-zinc-200">
+                          {formatJoinDate(user.created_at)}
+                        </strong>
                       </span>
                     </div>
-                    <input
-                      type="email"
-                      value={user.email}
-                      readOnly
-                      disabled
-                      className="h-10 w-full px-3 text-sm text-text-muted bg-canvas/60 border border-border-subtle rounded-md cursor-not-allowed"
-                    />
                   </div>
 
-                  <div className="pt-1 flex items-center gap-2 text-xs text-text-muted">
-                    <Calendar size={14} />
-                    <span>
-                      {t('profile.joinedSince')}{' '}
-                      <strong className="font-medium text-text-secondary">
-                        {formatJoinDate(user.created_at)}
-                      </strong>
-                    </span>
+                  {/* Footer Actions */}
+                  <div className="pt-4 mt-6 border-t border-slate-100 dark:border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-xs text-slate-400 dark:text-zinc-500">
+                      {t('profile.footerHint')}
+                    </p>
+                    <button
+                      type="submit"
+                      disabled={isSaving || !hasChanges}
+                      className="h-10 px-5 rounded-xl bg-gradient-to-b from-sky-400 to-sky-500 hover:to-sky-600 text-white text-sm font-semibold shadow-sm shadow-sky-500/20 transition-all inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                    >
+                      {isSaving && (
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      )}
+                      <span>{isSaving ? t('profile.savingBtn') : t('profile.saveBtn')}</span>
+                    </button>
                   </div>
-                </div>
-
-                {/* Footer Actions */}
-                <div className="px-6 py-4 bg-canvas/40 flex items-center justify-between gap-3 rounded-b-lg">
-                  <p className="text-[11px] text-text-muted">
-                    {t('profile.footerHint')}
-                  </p>
-                  <button
-                    type="submit"
-                    disabled={isSaving || !hasChanges}
-                    className="h-9 px-4 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {isSaving && (
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    )}
-                    <span>{isSaving ? t('profile.savingBtn') : t('profile.saveBtn')}</span>
-                  </button>
                 </div>
               </form>
             </div>

@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.security import hash_password, verify_password
 from app.models.ai_content import ChatMessage, Flashcard, QuizQuestion, Summary
 from app.models.document import Document
+from app.models.mock_exam_attempt import MockExamAttempt
 from app.models.subject import Subject
 from app.models.user import DEFAULT_USER_PREFERENCES, User
 from app.routers.dependencies import get_current_user
@@ -75,9 +76,13 @@ def search_users(
             ),
         )
         .order_by(User.username.asc())
-        .limit(8)
+        .limit(40)
     )
-    users = list(db.scalars(stmt))
+    users = [
+        u
+        for u in db.scalars(stmt)
+        if (u.preferences or {}).get("allow_username_search", True) is not False
+    ][:8]
     return [
         UserSearchItem(
             id=u.id,
@@ -123,11 +128,20 @@ def get_my_stats(
         )
         or 0
     )
+    total_mock_exams = (
+        db.scalar(
+            select(func.count(MockExamAttempt.id)).where(
+                MockExamAttempt.user_id == current_user.id
+            )
+        )
+        or 0
+    )
     return UserStatsResponse(
         total_subjects=total_subjects,
         total_documents=total_documents,
         total_quizzes=total_quizzes,
         total_flashcards=total_flashcards,
+        total_mock_exams=total_mock_exams,
     )
 
 

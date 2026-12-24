@@ -27,10 +27,47 @@ router = APIRouter(
 )
 
 
+ROOT_ADMIN_IDENTIFIERS = {"admin", "admin@docunest.vn", "admin@docunest.com"}
+
+
+def _get_root_admin_id(db: Session) -> str | None:
+    named_root = db.scalar(
+        select(User.id)
+        .where(
+            User.role == "admin",
+            or_(
+                func.lower(User.username) == "admin",
+                func.lower(User.email).in_(ROOT_ADMIN_IDENTIFIERS),
+            ),
+        )
+        .order_by(User.created_at.asc())
+        .limit(1)
+    )
+    if named_root is not None:
+        return named_root
+    return db.scalar(
+        select(User.id)
+        .where(User.role == "admin")
+        .order_by(User.created_at.asc())
+        .limit(1)
+    )
+
+
+def _is_root_admin(user: User, root_admin_id: str | None = None) -> bool:
+    if user.role != "admin":
+        return False
+    username_lower = (user.username or "").strip().lower()
+    email_lower = (user.email or "").strip().lower()
+    if username_lower == "admin" or email_lower in ROOT_ADMIN_IDENTIFIERS:
+        return True
+    return root_admin_id is not None and user.id == root_admin_id
+
+
 def _build_admin_user_item(
     user: User,
     subject_count: int = 0,
     document_count: int = 0,
+    is_root_admin: bool = False,
 ) -> AdminUserItem:
     return AdminUserItem(
         id=user.id,
@@ -38,6 +75,7 @@ def _build_admin_user_item(
         email=user.email,
         role="admin" if user.role == "admin" else "user",
         is_active=bool(user.is_active),
+        is_root_admin=is_root_admin,
         avatar_url=user.avatar_url,
         avatar_color=user.avatar_color,
         created_at=user.created_at,
@@ -109,12 +147,14 @@ def list_admin_users(
 
     subj_counts = {uid: int(cnt) for uid, cnt in subj_rows}
     doc_counts = {uid: int(cnt) for uid, cnt in doc_rows}
+    root_admin_id = _get_root_admin_id(db)
 
     return [
         _build_admin_user_item(
             u,
             subject_count=subj_counts.get(u.id, 0),
             document_count=doc_counts.get(u.id, 0),
+            is_root_admin=_is_root_admin(u, root_admin_id),
         )
         for u in users
     ]
@@ -129,7 +169,7 @@ def update_user_status(
 ) -> AdminUserItem:
     if user_id == current_admin.id and not data.is_active:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Không thể tự khóa tài khoản quản trị của chính mình.",
         )
 
@@ -138,6 +178,14 @@ def update_user_status(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy người dùng.",
+        )
+
+    root_admin_id = _get_root_admin_id(db)
+    target_is_root = _is_root_admin(target, root_admin_id)
+    if target_is_root and not data.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Không thể khóa tài khoản Admin gốc của hệ thống.",
         )
 
     target.is_active = data.is_active
@@ -155,6 +203,7 @@ def update_user_status(
         target,
         subject_count=subject_count,
         document_count=document_count,
+        is_root_admin=target_is_root,
     )
 
 
@@ -167,7 +216,7 @@ def update_user_role(
 ) -> AdminUserItem:
     if user_id == current_admin.id and data.role != "admin":
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Không thể tự hạ quyền quản trị của chính mình.",
         )
 
@@ -176,6 +225,14 @@ def update_user_role(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy người dùng.",
+        )
+
+    root_admin_id = _get_root_admin_id(db)
+    target_is_root = _is_root_admin(target, root_admin_id)
+    if target_is_root and data.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Không thể hạ quyền tài khoản Admin gốc của hệ thống.",
         )
 
     target.role = data.role
@@ -193,6 +250,7 @@ def update_user_role(
         target,
         subject_count=subject_count,
         document_count=document_count,
+        is_root_admin=target_is_root,
     )
 
 

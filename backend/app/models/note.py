@@ -27,6 +27,9 @@ class Note(Base):
         nullable=True,
         index=True,
     )
+    subject_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("subjects.id", ondelete="SET NULL"), nullable=True,
+    )
     title: Mapped[str] = mapped_column(
         String(255),
         nullable=False,

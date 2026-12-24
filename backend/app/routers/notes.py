@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -43,23 +43,48 @@ def _load_note_response(db: Session, note: Note) -> NoteResponse:
         doc = db.get(Document, note.document_id)
         if doc and doc.subject_id:
             subject = db.get(Subject, doc.subject_id)
+    elif note.subject_id:
+        subject = db.get(Subject, note.subject_id)
     return _to_response(note, doc, subject)
 
 
-def _get_accessible_document(db: Session, document_id: str, user_id: str) -> Document | None:
+def _get_accessible_document(
+    db: Session,
+    document_id: str,
+    user_id: str,
+    *,
+    require_learner: bool = False,
+) -> Document:
     doc = db.get(Document, document_id)
     if not doc:
-        return None
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy tài liệu hoặc bạn không có quyền truy cập.",
+        )
     if doc.user_id == user_id:
         return doc
     share = db.scalar(
         select(DocumentShare).where(
             DocumentShare.document_id == document_id,
             DocumentShare.shared_with_user_id == user_id,
-            DocumentShare.status == "accepted",
         )
     )
-    return doc if share else None
+    if not share:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy tài liệu hoặc bạn không có quyền truy cập.",
+        )
+    if share.status != "accepted":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn cần chấp nhận lời mời chia sẻ trước khi tạo ghi chú cho tài liệu này.",
+        )
+    if require_learner and share.permission != "learner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài liệu ở chế độ Chỉ xem không cho phép tạo hoặc chỉnh sửa ghi chú.",
+        )
+    return doc
 
 
 @router.get("", response_model=list[NoteResponse])
@@ -73,7 +98,7 @@ def list_notes(
     stmt = (
         select(Note, Document, Subject)
         .outerjoin(Document, Note.document_id == Document.id)
-        .outerjoin(Subject, Document.subject_id == Subject.id)
+        .outerjoin(Subject, func.coalesce(Document.subject_id, Note.subject_id) == Subject.id)
         .where(Note.user_id == current_user.id)
     )
 
@@ -82,9 +107,9 @@ def list_notes(
 
     if subject_id:
         if subject_id == "standalone":
-            stmt = stmt.where(Note.document_id.is_(None))
+            stmt = stmt.where(Note.document_id.is_(None), Note.subject_id.is_(None))
         else:
-            stmt = stmt.where(Document.subject_id == subject_id)
+            stmt = stmt.where(Subject.id == subject_id)
 
     if q and q.strip():
         pattern = f"%{q.strip()}%"
@@ -109,12 +134,17 @@ def create_or_upsert_note(
 ):
     doc: Document | None = None
     if payload.document_id:
-        doc = _get_accessible_document(db, payload.document_id, current_user.id)
-        if not doc:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Không tìm thấy tài liệu hoặc bạn không có quyền truy cập.",
-            )
+        doc = _get_accessible_document(
+            db,
+            payload.document_id,
+            current_user.id,
+            require_learner=True,
+        )
+
+    if not doc and payload.subject_id:
+        subject = db.get(Subject, payload.subject_id)
+        if not subject or subject.user_id != current_user.id:
+            raise HTTPException(status_code=404, detail="Subject not found")
 
     now = datetime.now(timezone.utc)
 
@@ -146,6 +176,7 @@ def create_or_upsert_note(
     note = Note(
         user_id=current_user.id,
         document_id=doc.id if doc else None,
+        subject_id=None if doc else payload.subject_id,
         title=resolved_title,
         content=payload.content,
         created_at=now,
@@ -176,6 +207,14 @@ def update_note(
             detail="Không tìm thấy ghi chú.",
         )
 
+    if note.document_id:
+        _get_accessible_document(
+            db,
+            note.document_id,
+            current_user.id,
+            require_learner=True,
+        )
+
     if payload.title is not None:
         note.title = payload.title.strip()
     if payload.content is not None:
@@ -203,6 +242,14 @@ def delete_note(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy ghi chú.",
+        )
+
+    if note.document_id:
+        _get_accessible_document(
+            db,
+            note.document_id,
+            current_user.id,
+            require_learner=True,
         )
 
     db.delete(note)

@@ -87,36 +87,36 @@ export default function AdminSettingsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="w-full max-w-none space-y-5 pb-12">
       {/* Page Header */}
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-text-primary">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
           {t('admin.settingsTitle')}
         </h1>
-        <p className="mt-1 text-sm text-text-secondary">
+        <p className="mt-1 text-sm text-slate-500 dark:text-zinc-400">
           {t('admin.settingsSubtitle')}
         </p>
       </div>
 
-      {/* Settings Form */}
+      {/* Settings Form Card */}
       <form
         onSubmit={handleSave}
-        className="rounded-lg border border-border-subtle bg-surface-card divide-y divide-border-subtle"
+        className="bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm overflow-hidden divide-y divide-slate-100 dark:divide-white/[0.06]"
       >
         {/* Max File Size */}
-        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-0.5 max-w-lg">
+        <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-xl">
             <label
               htmlFor="max-file-size"
-              className="text-sm font-medium text-text-primary block"
+              className="text-sm font-semibold text-slate-900 dark:text-zinc-100 block"
             >
               {t('admin.maxFileSizeLabel')}
             </label>
-            <p className="text-xs text-text-muted">
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
               {t('admin.maxFileSizeDesc')}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <input
               id="max-file-size"
               type="number"
@@ -130,26 +130,28 @@ export default function AdminSettingsPage() {
                   maxFileSizeMb: Number(e.target.value),
                 }))
               }
-              className="w-24 h-9 px-3 rounded-md border border-border-subtle bg-surface-primary text-sm text-text-primary text-right tabular-nums focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-500 transition-colors"
+              className="w-28 h-9 px-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/80 dark:bg-zinc-800/70 text-sm font-semibold text-slate-900 dark:text-zinc-100 text-right tabular-nums focus:outline-none focus:border-sky-500 dark:focus:border-sky-400 transition-colors"
             />
-            <span className="text-xs font-medium text-text-muted w-6">MB</span>
+            <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400 w-7">
+              MB
+            </span>
           </div>
         </div>
 
         {/* Daily AI Quota */}
-        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-0.5 max-w-lg">
+        <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-xl">
             <label
               htmlFor="daily-ai-quota"
-              className="text-sm font-medium text-text-primary block"
+              className="text-sm font-semibold text-slate-900 dark:text-zinc-100 block"
             >
               {t('admin.dailyAiQuotaLabel')}
             </label>
-            <p className="text-xs text-text-muted">
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
               {t('admin.dailyAiQuotaDesc')}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <input
               id="daily-ai-quota"
               type="number"
@@ -164,19 +166,21 @@ export default function AdminSettingsPage() {
                   dailyAiQuota: Number(e.target.value),
                 }))
               }
-              className="w-24 h-9 px-3 rounded-md border border-border-subtle bg-surface-primary text-sm text-text-primary text-right tabular-nums focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-500 transition-colors"
+              className="w-28 h-9 px-3 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/80 dark:bg-zinc-800/70 text-sm font-semibold text-slate-900 dark:text-zinc-100 text-right tabular-nums focus:outline-none focus:border-sky-500 dark:focus:border-sky-400 transition-colors"
             />
-            <span className="text-xs font-medium text-text-muted w-6">/d</span>
+            <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400 w-7">
+              /d
+            </span>
           </div>
         </div>
 
         {/* Allow Registration */}
-        <div className="p-5 flex items-center justify-between gap-4">
-          <div className="space-y-0.5 max-w-lg">
-            <p className="text-sm font-medium text-text-primary">
+        <div className="p-6 flex items-center justify-between gap-4">
+          <div className="space-y-1 max-w-xl">
+            <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
               {t('admin.allowRegistrationLabel')}
             </p>
-            <p className="text-xs text-text-muted">
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
               {t('admin.allowRegistrationDesc')}
             </p>
           </div>
@@ -191,27 +195,27 @@ export default function AdminSettingsPage() {
                 allowRegistration: !prev.allowRegistration,
               }))
             }
-            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer focus:outline-none ${
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none ${
               settings.allowRegistration
-                ? 'bg-zinc-900 dark:bg-zinc-100'
-                : 'bg-zinc-300 dark:bg-zinc-700'
+                ? 'bg-sky-600 dark:bg-sky-500'
+                : 'bg-slate-200 dark:bg-zinc-700'
             }`}
           >
             <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${
-                settings.allowRegistration ? 'translate-x-4.5' : 'translate-x-0.5'
+              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                settings.allowRegistration ? 'translate-x-5' : 'translate-x-0'
               }`}
             />
           </button>
         </div>
 
         {/* Auto OCR */}
-        <div className="p-5 flex items-center justify-between gap-4">
-          <div className="space-y-0.5 max-w-lg">
-            <p className="text-sm font-medium text-text-primary">
+        <div className="p-6 flex items-center justify-between gap-4">
+          <div className="space-y-1 max-w-xl">
+            <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
               {t('admin.autoOcrLabel')}
             </p>
-            <p className="text-xs text-text-muted">
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
               {t('admin.autoOcrDesc')}
             </p>
           </div>
@@ -226,33 +230,33 @@ export default function AdminSettingsPage() {
                 autoOcr: !prev.autoOcr,
               }))
             }
-            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer focus:outline-none ${
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none ${
               settings.autoOcr
-                ? 'bg-zinc-900 dark:bg-zinc-100'
-                : 'bg-zinc-300 dark:bg-zinc-700'
+                ? 'bg-sky-600 dark:bg-sky-500'
+                : 'bg-slate-200 dark:bg-zinc-700'
             }`}
           >
             <span
-              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white dark:bg-zinc-900 transition-transform ${
-                settings.autoOcr ? 'translate-x-4.5' : 'translate-x-0.5'
+              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                settings.autoOcr ? 'translate-x-5' : 'translate-x-0'
               }`}
             />
           </button>
         </div>
 
-        {/* Actions */}
-        <div className="px-5 py-3.5 bg-surface-muted/30 flex items-center justify-end gap-2.5">
+        {/* Actions Footer */}
+        <div className="px-6 py-4 bg-slate-50/70 dark:bg-zinc-800/40 flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-md border border-border-subtle bg-surface-card text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-zinc-900 text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-slate-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
           >
             <RotateCcw size={13} />
             <span>{t('admin.resetDefaultsBtn')}</span>
           </button>
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-xs font-semibold shadow-sm transition-colors cursor-pointer"
           >
             <Save size={13} />
             <span>{t('admin.saveSettingsBtn')}</span>

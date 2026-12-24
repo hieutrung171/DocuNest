@@ -13,6 +13,7 @@ import {
   Sun,
   Moon,
   Menu,
+  Shield,
 } from 'lucide-react';
 import type { Subject } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -65,15 +66,19 @@ export const Header: React.FC<HeaderProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const resolvedTitle =
+    pageTitle ||
+    (ROUTE_TITLE_KEYS[pathname] ? t(ROUTE_TITLE_KEYS[pathname]) : t('nav.home'));
+
   return (
-    <header className="dms-header flex items-center justify-between gap-4">
-      {/* Left: Mobile Menu Button + Page Title / Subject Breadcrumb */}
-      <div className="flex items-center gap-2 text-xs text-text-muted truncate min-w-0">
+    <header className="dms-header flex items-center justify-between gap-4 border-b border-slate-200/70 dark:border-white/[0.06]">
+      {/* Left: Mobile Menu Button + Subtle Breadcrumb + Page Title */}
+      <div className="flex items-center gap-3 min-w-0">
         {onOpenMobileMenu && (
           <button
             type="button"
             onClick={onOpenMobileMenu}
-            className="md:hidden inline-flex items-center justify-center p-1.5 rounded-lg border border-border-default bg-surface text-text-primary hover:bg-canvas cursor-pointer shrink-0 transition-colors"
+            className="md:hidden inline-flex items-center justify-center p-1.5 rounded-lg border border-slate-200/80 dark:border-white/[0.08] bg-surface text-text-primary hover:bg-canvas cursor-pointer shrink-0 transition-colors"
             title={t('common.openNavMenu')}
             aria-label={t('common.openNavMenu')}
           >
@@ -81,35 +86,54 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        <BookOpen size={15} className="text-zinc-400 shrink-0 hidden sm:block" />
-        {activeSubject ? (
-          <>
-            {onBackToAllDocuments ? (
-              <button
-                type="button"
-                onClick={onBackToAllDocuments}
-                className="font-medium text-text-muted hover:text-text-primary transition-colors cursor-pointer shrink-0"
-              >
-                {t('nav.allDocuments')}
-              </button>
+        <div className="min-w-0">
+          {/* Subtle Top Breadcrumb */}
+          <div className="flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-zinc-500 leading-none truncate">
+            <Link
+              href="/dashboard"
+              className="hover:text-slate-700 dark:hover:text-zinc-300 transition-colors shrink-0"
+            >
+              DocuNest
+            </Link>
+            <ChevronRight size={11} className="shrink-0 opacity-70" />
+            {activeSubject ? (
+              <>
+                {onBackToAllDocuments ? (
+                  <button
+                    type="button"
+                    onClick={onBackToAllDocuments}
+                    className="hover:text-slate-700 dark:hover:text-zinc-300 transition-colors cursor-pointer shrink-0"
+                  >
+                    {t('nav.allDocuments')}
+                  </button>
+                ) : (
+                  <Link
+                    href="/dashboard?tab=all"
+                    className="hover:text-slate-700 dark:hover:text-zinc-300 transition-colors shrink-0"
+                  >
+                    {t('nav.allDocuments')}
+                  </Link>
+                )}
+                <ChevronRight size={11} className="shrink-0 opacity-70" />
+                <span className="truncate text-slate-600 dark:text-zinc-300">
+                  {activeSubject.title}
+                </span>
+              </>
             ) : (
-              <Link
-                href="/dashboard?tab=all"
-                className="font-medium text-text-muted hover:text-text-primary transition-colors shrink-0"
-              >
-                {t('nav.allDocuments')}
-              </Link>
+              <span className="truncate text-slate-600 dark:text-zinc-300">
+                {resolvedTitle}
+              </span>
             )}
-            <ChevronRight size={14} className="shrink-0 text-text-muted" />
-            <span className="truncate font-semibold text-text-primary">
-              {activeSubject.title}
+          </div>
+
+          {/* Crisp Current View Title */}
+          <div className="mt-1 flex items-center gap-1.5 min-w-0">
+            <BookOpen size={14} className="text-sky-600 dark:text-sky-400 shrink-0 hidden sm:block" />
+            <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-zinc-100 truncate">
+              {activeSubject ? activeSubject.title : resolvedTitle}
             </span>
-          </>
-        ) : (
-          <span className="truncate font-semibold text-text-primary">
-            {pageTitle || (ROUTE_TITLE_KEYS[pathname] ? t(ROUTE_TITLE_KEYS[pathname]) : t('nav.home'))}
-          </span>
-        )}
+          </div>
+        </div>
       </div>
 
       {/* Right: Language Toggle + Theme Toggle + Account Menu */}
@@ -183,6 +207,17 @@ export const Header: React.FC<HeaderProps> = ({
                   <Settings size={14} />
                   <span>{t('nav.settings')}</span>
                 </Link>
+
+                {user.role === 'admin' && (
+                  <Link
+                    href="/admin"
+                    onClick={() => setIsDropdownOpen(false)}
+                    className="w-full text-left px-3 py-2 rounded-lg text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50/80 dark:hover:bg-indigo-500/15 font-medium flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <Shield size={14} className="shrink-0" />
+                    <span>{t('admin.adminPanelLink')}</span>
+                  </Link>
+                )}
 
                 <div className="h-[1px] bg-border-subtle my-1" />
 

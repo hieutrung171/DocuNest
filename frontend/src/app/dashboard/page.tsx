@@ -7,10 +7,12 @@ import type { Subject, Document, LearningProgress, UserStats, StudyStats } from 
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { subjectsApi, documentsApi, usersApi, studyApi } from '@/lib/api';
+import { subjectsApi, documentsApi, usersApi, studyApi, aiApi } from '@/lib/api';
+import { getSubjectColor } from '@/lib/subjectColors';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
-import { StudyStreakWidget } from '@/components/dashboard/StudyStreakWidget';
+import { FileTypeVisual } from '@/components/FileTypeVisual';
+import { DashboardAnalyticsSection } from '@/components/dashboard/DashboardAnalyticsSection';
 import { ProgressOverview } from '@/components/dashboard/ProgressOverview';
 import { DocumentFilters } from '@/components/dashboard/DocumentFilters';
 import { DocumentList } from '@/components/dashboard/DocumentList';
@@ -69,6 +71,7 @@ export default function DashboardPage() {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [studyStats, setStudyStats] = useState<StudyStats | null>(null);
+  const [summariesCount, setSummariesCount] = useState<number>(0);
   const [progress, setProgress] = useState<LearningProgress>(EMPTY_PROGRESS);
   const [isLoadingSubjects, setIsLoadingSubjects] = useState<boolean>(true);
 
@@ -82,11 +85,12 @@ export default function DashboardPage() {
 
       setIsLoadingSubjects(true);
       try {
-        const [subjectsData, docsData, statsData, studyStatsData] = await Promise.all([
+        const [subjectsData, docsData, statsData, studyStatsData, summariesData] = await Promise.all([
           subjectsApi.getAll(),
           documentsApi.getAll(),
           usersApi.getStats().catch(() => null),
           studyApi.getStats().catch(() => null),
+          aiApi.listSummaries().catch(() => []),
         ]);
         if (isMounted) {
           const docCountBySubject = docsData.reduce<Record<string, number>>((acc, d) => {
@@ -100,6 +104,7 @@ export default function DashboardPage() {
             })),
           );
           setDocuments(docsData);
+          setSummariesCount(Array.isArray(summariesData) ? summariesData.length : 0);
           if (statsData) {
             setStats(statsData);
           }
@@ -141,6 +146,7 @@ export default function DashboardPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
+    if (params.get('createSubject') === '1') setIsSubjectModalOpen(true);
     const subjectParam = params.get('subject');
     if (subjectParam) {
       setSelectedSubjectId(subjectParam);
@@ -398,6 +404,7 @@ export default function DashboardPage() {
 
       {/* 1. COLLAPSIBLE SIDEBAR */}
       <Sidebar
+        onEditSubject={(subject) => { setEditingSubject(subject); setIsSubjectModalOpen(true); }}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         subjects={subjects}
@@ -448,14 +455,14 @@ export default function DashboardPage() {
           }}
         />
 
-        <div className="dms-content-wrapper">
-          <main className="dms-main-view">
-            {/* Hero / Subject Context Banner */}
+        <div className="dms-content-wrapper bg-[#F4F7FB] dark:bg-zinc-950">
+          <main className="dms-main-view bg-[#F4F7FB] dark:bg-zinc-950">
+            {/* Subject Context Banner (when inside a specific subject) or All Documents Header */}
             {activeSubject ? (
-              <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border-default shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
+              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/[0.06] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
                 <div
                   className="absolute left-0 top-0 bottom-0 w-1.5"
-                  style={{ backgroundColor: activeSubject.colorHex || '#0D9488' }}
+                  style={{ backgroundColor: getSubjectColor(activeSubject) }}
                 />
                 <div className="pl-2 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -521,14 +528,13 @@ export default function DashboardPage() {
                   </button>
                 </div>
               </div>
-            ) : (
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-1 pb-2">
+            ) : activeNavTab !== 'home' ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] px-6 py-4 shadow-sm">
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-text-primary">
-                    {t(getTimeGreetingKey())}
-                    {user?.name ? `, ${user.name}` : ''}
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
+                    {t('dashboard.allDocumentsTitle')}
                   </h1>
-                  <p className="text-xs text-text-muted mt-1">
+                  <p className="text-sm text-slate-500 dark:text-zinc-400 mt-0.5">
                     {t('common.subjectsCount', { count: subjects.length })} ·{' '}
                     {t('common.documentsCount', { count: documents.length })}
                   </p>
@@ -538,31 +544,55 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     onClick={() => router.push('/chat')}
-                    className="h-8 px-3 rounded-md border border-border-default dark:border-white/[0.08] bg-surface dark:bg-zinc-900/80 hover:bg-surface-hover dark:hover:border-white/[0.14] text-xs font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="h-9 px-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-zinc-800/80 hover:bg-slate-100 dark:hover:bg-zinc-800 text-sm font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
-                    <Bot size={14} className="text-zinc-400" />
+                    <Bot size={15} className="text-sky-600 dark:text-sky-400" />
                     <span>{t('landing.aiChatCta')}</span>
                   </button>
                 </div>
               </div>
-            )}
+            ) : null}
 
-            {/* SECTION 1: Home Overview — Study Streak, Subjects & Recent Documents */}
+            {/* SECTION 1: Home Overview — Greeting Banner, 4 Pastel KPIs, 2 Charts, Subjects & Recent Documents */}
             {activeNavTab === 'home' && !activeSubject && (
               <>
-                <StudyStreakWidget stats={studyStats} isLoading={isLoadingSubjects} />
+                <DashboardAnalyticsSection
+                  userName={user?.name}
+                  subjects={subjects}
+                  documents={documents}
+                  summariesCount={summariesCount}
+                  quizzesCount={stats?.total_quizzes ?? 0}
+                  studyStats={studyStats}
+                  isLoading={isLoadingSubjects}
+                  onViewAllDocuments={() => {
+                    setSelectedSubjectId('all');
+                    setActiveNavTab('all');
+                  }}
+                  onSelectSubject={(subjectId) => {
+                    setSelectedSubjectId(subjectId);
+                    setActiveNavTab('all');
+                  }}
+                  onOpenCreateSubject={() => {
+                    setEditingSubject(null);
+                    setIsSubjectModalOpen(true);
+                  }}
+                />
 
                 {/* Your Subjects Grid */}
                 {subjects.length > 0 && (
-                  <section aria-label="Your subjects" className="space-y-3">
+                  <section
+                    id="dashboard-subjects-section"
+                    aria-label="Your subjects"
+                    className="space-y-3 pt-1"
+                  >
                     <div className="flex items-center justify-between">
-                      <h2 className="text-xs font-medium uppercase tracking-wider text-text-muted flex items-center gap-1.5">
-                        <BookOpen size={13} className="text-zinc-400" />
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center gap-1.5">
+                        <BookOpen size={13} className="text-sky-600 dark:text-sky-400" />
                         <span>{t('dashboard.yourSubjects', { count: subjects.length })}</span>
                       </h2>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
                       {subjects.map((sub) => (
                         <button
                           key={sub.id}
@@ -571,24 +601,24 @@ export default function DashboardPage() {
                             setSelectedSubjectId(sub.id);
                             setActiveNavTab('all');
                           }}
-                          className="text-left p-3.5 rounded-xl bg-surface dark:bg-zinc-900/60 border border-border-default dark:border-white/[0.06] hover:border-border-strong dark:hover:border-white/[0.12] hover:bg-surface-hover/50 dark:hover:bg-zinc-900 transition-all cursor-pointer flex items-center justify-between gap-3 group"
+                          className="text-left p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/[0.06] shadow-sm hover:shadow-md hover:border-sky-200/80 dark:hover:border-sky-500/30 hover:-translate-y-0.5 transition-all cursor-pointer flex items-center justify-between gap-3 group"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <span
                               className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: sub.colorHex || '#14B8A6' }}
+                              style={{ backgroundColor: getSubjectColor(sub) }}
                             />
                             <div className="min-w-0">
-                              <div className="text-xs font-semibold text-text-primary truncate group-hover:text-zinc-950 dark:group-hover:text-white transition-colors">
+                              <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
                                 {sub.title}
                               </div>
-                              <div className="text-[11px] text-text-muted truncate">
+                              <div className="text-xs text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                                 {sub.code ? `${sub.code} • ` : ''}
                                 {t('common.documentsCount', { count: sub.totalDocuments ?? 0 })}
                               </div>
                             </div>
                           </div>
-                          <ArrowRight size={14} className="text-zinc-500 group-hover:text-text-primary transition-colors shrink-0" />
+                          <ArrowRight size={15} className="text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors shrink-0" />
                         </button>
                       ))}
                     </div>
@@ -597,8 +627,8 @@ export default function DashboardPage() {
 
                 {/* Recent Documents Header */}
                 <div className="flex items-center justify-between pt-1">
-                  <h2 className="text-xs font-medium uppercase tracking-wider text-text-muted flex items-center gap-1.5">
-                    <FileText size={13} className="text-zinc-400" />
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400 flex items-center gap-1.5">
+                    <FileText size={13} className="text-sky-600 dark:text-sky-400" />
                     <span>{t('dashboard.recentDocuments')}</span>
                   </h2>
                   {documents.length > 0 && (
@@ -608,7 +638,7 @@ export default function DashboardPage() {
                         setSelectedSubjectId('all');
                         setActiveNavTab('all');
                       }}
-                      className="text-xs font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      className="text-xs font-semibold text-sky-700 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-300 inline-flex items-center gap-1 cursor-pointer transition-colors"
                     >
                       <span>{t('common.viewAll')} ({documents.length})</span>
                       <ArrowRight size={13} />
@@ -637,8 +667,8 @@ export default function DashboardPage() {
             {/* SECTION 3: Documents Display */}
             <section aria-label="Danh sách tài liệu" className="pb-8">
               {isLoadingSubjects ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse pt-2">
-                  {[1, 2, 3].map((idx) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 animate-pulse pt-2">
+                  {[1, 2, 3, 4].map((idx) => (
                     <div
                       key={idx}
                       className="h-56 rounded-xl bg-surface border border-border-default p-4 space-y-3"
@@ -703,8 +733,8 @@ export default function DashboardPage() {
 
               <div className="py-4 space-y-4">
                 <div className="p-3.5 bg-canvas rounded-xl border border-border-default space-y-2">
-                  <div className="flex items-center gap-2">
-                    <FileText size={20} className="text-zinc-500 dark:text-zinc-400 shrink-0" />
+                  <div className="flex items-center gap-3">
+                    <FileTypeVisual fileType={selectedDocument.fileType} size="sm" />
                     <span className="font-semibold text-xs text-text-primary line-clamp-2">
                       {selectedDocument.title}
                     </span>

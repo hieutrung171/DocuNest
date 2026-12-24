@@ -37,7 +37,7 @@ export const DocumentFilters: React.FC<DocumentFiltersProps> = ({
   const isFiltered = selectedSubjectId !== 'all' || selectedFileType !== 'all';
 
   return (
-    <div className="bg-surface dark:bg-zinc-900/60 border border-border-default dark:border-white/[0.08] rounded-xl p-3 shadow-xs dark:shadow-none flex flex-wrap items-center justify-between gap-3">
+    <div className="bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/[0.06] rounded-2xl p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
       {/* Left: Format Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto">
         {fileTypeOptions.map((opt) => {

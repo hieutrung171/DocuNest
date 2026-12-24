@@ -1,15 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   UploadCloud,
-  FileText,
-  Copy,
-  Check,
-  RotateCw,
-  Trash2,
   X,
   BookOpen,
   Search,
@@ -18,9 +12,10 @@ import {
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
+import { FileTypeVisual } from '@/components/FileTypeVisual';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
-import { SummaryTab } from '@/components/document-workspace/SummaryTab';
+import { SummaryCard, SummaryReader, SubjectBadge, SourceLine, cardStyle } from './SummaryViews';
 import { useToast } from '@/context/ToastContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import type { Document, Subject, Summary } from '@/types';
@@ -61,7 +56,6 @@ function SummariesPageContent() {
   // Interactive states
   const [generatingDocId, setGeneratingDocId] = useState<string | null>(null);
   const [activeSummary, setActiveSummary] = useState<Summary | null>(null);
-  const [isRegenerating, setIsRegenerating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteSummary, setConfirmDeleteSummary] = useState<Summary | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -182,10 +176,10 @@ function SummariesPageContent() {
         ...prev.filter((s) => s.documentId !== doc.id),
       ]);
       setActiveSummary(created);
-      showToast(`Đã tạo tóm tắt cho "${doc.title}"`, 'success');
+      showToast(t('documents.summaryCreated', { title: doc.title }), 'success');
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'Không thể tạo tóm tắt cho tài liệu này.',
+        err instanceof Error ? err.message : t('documents.summaryFailed'),
         'error'
       );
     } finally {
@@ -193,47 +187,30 @@ function SummariesPageContent() {
     }
   };
 
-  const handleRegenerateActive = async () => {
-    if (!activeSummary) return;
-    try {
-      setIsRegenerating(true);
-      const updated = await aiApi.generateSummary(activeSummary.documentId);
-      setSummaries((prev) =>
-        prev.map((s) => (s.documentId === updated.documentId ? updated : s))
-      );
-      setActiveSummary(updated);
-      showToast('Đã tạo lại bản tóm tắt mới nhất.', 'success');
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Không thể tạo lại tóm tắt.',
-        'error'
-      );
-    } finally {
-      setIsRegenerating(false);
-    }
-  };
-
-  const handleCopySummary = (item: Summary) => {
+  const handleCopySummary = async (item: Summary) => {
     const md = [
       `# ${item.title}`,
       '',
       item.shortOverview,
       '',
-      '## Các ý chính',
+      `## ${t('documents.keyPoints')}`,
       ...item.bulletPoints.map((b) => `- ${b}`),
       ...(item.keyConcepts.length > 0
         ? [
             '',
-            '## Khái niệm cốt lõi',
+            `## ${t('documents.keyConcepts')}`,
             ...item.keyConcepts.map((c) => `- **${c.term}**: ${c.definition}`),
           ]
         : []),
     ].join('\n');
-    navigator.clipboard.writeText(md).then(() => {
+    try {
+      await navigator.clipboard.writeText(md);
       setCopiedId(item.id);
-      showToast('Đã sao chép nội dung tóm tắt.', 'success');
-      setTimeout(() => setCopiedId(null), 2000);
-    });
+      showToast(t('documents.summaryCopied'), 'success');
+      setTimeout(() => setCopiedId((id) => id === item.id ? null : id), 2000);
+    } catch {
+      showToast(t('common.copyFailed'), 'error');
+    }
   };
 
   const executeDeleteSummary = async () => {
@@ -247,16 +224,31 @@ function SummariesPageContent() {
         setActiveSummary(null);
       }
       setConfirmDeleteSummary(null);
-      showToast('Đã xóa bản tóm tắt.', 'success');
+      showToast(t('documents.summaryDeleted'), 'success');
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'Không thể xóa bản tóm tắt.',
+        err instanceof Error ? err.message : t('documents.summaryDeleteFailed'),
         'error'
       );
     } finally {
       setIsDeleting(false);
     }
   };
+
+  function summaryProps(summary: Summary) {
+    const doc = docMap.get(summary.documentId);
+    return {
+      summary,
+      name: doc?.originalName || doc?.title || t('documents.documentFallback'),
+      subject: doc ? subjectMap.get(doc.subjectId) : undefined,
+      date: formatShortDate(summary.createdAt, lang),
+      copied: copiedId === summary.id,
+      onCopy: () => void handleCopySummary(summary),
+    };
+  }
+
+  const grid = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5';
+  const control = 'h-10 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-zinc-900 text-sm text-slate-800 dark:text-zinc-100 focus:outline-none focus:border-sky-500 transition-colors';
 
   return (
     <div className="dms-app-layout">
@@ -274,12 +266,11 @@ function SummariesPageContent() {
           onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
         />
 
-        <div className="dms-content-wrapper">
-          <main className="dms-main-view bg-zinc-50/70 dark:bg-zinc-950">
-            <div className="w-full max-w-[1400px] mx-auto px-2 sm:px-4 py-1 sm:py-2 space-y-6 pb-12">
-              {/* Clean Page Heading (No Sparkles / No AI Buzzwords) */}
+        <div className="dms-content-wrapper bg-[#F4F7FB] dark:bg-zinc-950">
+          <main className="dms-main-view bg-[#F4F7FB] dark:bg-zinc-950">
+            <div className="w-full max-w-none space-y-6 pb-12">
               <div>
-                <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
                   {t('documents.summaryPageTitle')}
                 </h1>
                 <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
@@ -287,56 +278,28 @@ function SummariesPageContent() {
                 </p>
               </div>
 
-              {/* Single Unified Toolbar: 2 Tabs + Quick Search + Subject Filter */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                {/* 2 Minimalist Tabs with Live Counts */}
-                <div className="inline-flex items-center p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-white/[0.06] self-start">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('summarized')}
-                    className={`h-8 px-3 rounded-md text-xs sm:text-sm inline-flex items-center gap-2 transition-all cursor-pointer ${
-                      activeTab === 'summarized'
-                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium shadow-sm'
-                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    <span>{t('documents.summaryTabDone')}</span>
-                    <span
-                      className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
-                        activeTab === 'summarized'
-                          ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'
-                          : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
-                      }`}
-                    >
-                      {summaries.length}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('unsummarized')}
-                    className={`h-8 px-3 rounded-md text-xs sm:text-sm inline-flex items-center gap-2 transition-all cursor-pointer ${
-                      activeTab === 'unsummarized'
-                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-medium shadow-sm'
-                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    <span>{t('documents.summaryTabPending')}</span>
-                    <span
-                      className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
-                        activeTab === 'unsummarized'
-                          ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'
-                          : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
-                      }`}
-                    >
-                      {unsummarizedDocs.length}
-                    </span>
-                  </button>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex bg-white dark:bg-zinc-900 p-1 rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
+                  {(['summarized', 'unsummarized'] as const).map((tab) => {
+                    const done = tab === 'summarized';
+                    return (
+                      <button
+                        key={tab}
+                        aria-pressed={activeTab === tab}
+                        onClick={() => setActiveTab(tab)}
+                        className={`px-2 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition cursor-pointer ${
+                          activeTab === tab
+                            ? 'bg-slate-100 text-slate-950 dark:bg-zinc-700 dark:text-white'
+                            : 'text-slate-500 dark:text-zinc-400 hover:text-sky-700 dark:hover:text-sky-400'
+                        }`}
+                      >
+                        {t(done ? 'documents.summaryTabDone' : 'documents.summaryTabPending')} ({done ? summaries.length : unsummarizedDocs.length})
+                      </button>
+                    );
+                  })}
                 </div>
-
-                {/* Right Controls: Search + Subject Filter */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  <div className="relative flex-1 sm:w-64">
+                <div className="flex w-full sm:w-auto flex-col sm:flex-row gap-2.5">
+                  <div className="relative sm:w-64 lg:w-80">
                     <Search
                       size={14}
                       className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
@@ -346,7 +309,8 @@ function SummariesPageContent() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder={t('documents.summarySearchPlaceholder')}
-                      className="w-full h-9 pl-9 pr-8 rounded-lg border border-zinc-200/90 dark:border-white/[0.08] bg-white dark:bg-zinc-900/70 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors"
+                      aria-label={t('documents.summarySearchPlaceholder')}
+                      className={`${control} w-full pl-9 pr-8 placeholder:text-zinc-400`}
                     />
                     {searchQuery && (
                       <button
@@ -363,7 +327,8 @@ function SummariesPageContent() {
                   <select
                     value={selectedSubjectId}
                     onChange={(e) => setSelectedSubjectId(e.target.value)}
-                    className="h-9 px-3 rounded-lg border border-zinc-200/90 dark:border-white/[0.08] bg-white dark:bg-zinc-900/70 text-xs sm:text-sm text-zinc-700 dark:text-zinc-200 font-medium cursor-pointer sm:min-w-[190px] focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors"
+                    aria-label={t('chat.allSubjects', { count: subjects.length })}
+                    className={`${control} px-3 cursor-pointer sm:w-48 truncate`}
                   >
                     <option value="all">{t('chat.allSubjects', { count: subjects.length })}</option>
                     {subjects.map((sub) => (
@@ -378,8 +343,8 @@ function SummariesPageContent() {
 
               {/* Loading Skeleton */}
               {isLoading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 animate-pulse">
-                  {[1, 2, 3, 4, 5, 6].map((i) => (
+                <div className={`${grid} animate-pulse`}>
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                     <div
                       key={i}
                       className="p-5 bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-white/[0.06] rounded-xl space-y-3"
@@ -401,7 +366,6 @@ function SummariesPageContent() {
                   onAction={() => (window.location.href = '/dashboard')}
                 />
               ) : activeTab === 'summarized' ? (
-                /* TAB 1: SUMMARIZED — Clean 3-Column Scannable Grid */
                 summaries.length === 0 ? (
                   <div className="py-14 px-6 rounded-xl bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-white/[0.06] text-center space-y-3">
                     <div className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-400 flex items-center justify-center mx-auto">
@@ -430,93 +394,18 @@ function SummariesPageContent() {
                     {t('documents.noMatchingSummary', { query: searchQuery })}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                    {filteredSummaries.map((item) => {
-                      const doc = docMap.get(item.documentId);
-                      const sub = doc ? subjectMap.get(doc.subjectId) : undefined;
-                      const dateLabel = formatShortDate(item.updatedAt || item.createdAt, lang);
-                      return (
-                        <article
-                          key={item.id}
-                          onClick={() => setActiveSummary(item)}
-                          className="bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-white/[0.06] rounded-xl p-5 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors cursor-pointer flex flex-col justify-between group"
-                        >
-                          <div>
-                            {/* Top Row: Subject Dot + Name (Left), Hover Quick Actions (Right) */}
-                            <div className="flex items-center justify-between gap-2 min-h-[24px]">
-                              <div className="flex items-center gap-1.5 min-w-0 text-xs text-zinc-500 dark:text-zinc-400">
-                                {sub ? (
-                                  <>
-                                    <span
-                                      className="w-2 h-2 rounded-full shrink-0"
-                                      style={{ backgroundColor: sub.colorHex || '#71717A' }}
-                                    />
-                                    <span className="truncate">{sub.title}</span>
-                                  </>
-                                ) : (
-                                  <span className="truncate">{t('documents.documentFallback')}</span>
-                                )}
-                              </div>
-
-                              <div
-                                className="flex items-center gap-0.5 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopySummary(item)}
-                                  title={t('documents.copySummaryTooltip')}
-                                  aria-label={t('documents.copySummaryTooltip')}
-                                  className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                                >
-                                  {copiedId === item.id ? (
-                                    <Check size={14} className="text-emerald-600 dark:text-emerald-400" />
-                                  ) : (
-                                    <Copy size={14} />
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteSummary(item)}
-                                  title={t('documents.deleteSummaryTooltip')}
-                                  aria-label={t('documents.deleteSummaryTooltip')}
-                                  className="p-1.5 rounded-md text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors cursor-pointer"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Clean 2-Line Title */}
-                            <h3 className="mt-2.5 text-base font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 leading-snug">
-                              {item.title}
-                            </h3>
-
-                            {/* Scannable 2-Line Excerpt */}
-                            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">
-                              {item.shortOverview}
-                            </p>
-                          </div>
-
-                          {/* Minimalist Footer: Original File Name & Updated Date */}
-                          <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-white/[0.05] flex items-center justify-between gap-3 text-xs text-zinc-400 dark:text-zinc-500">
-                            <span className="inline-flex items-center gap-1.5 min-w-0">
-                              <FileText size={12} className="shrink-0" />
-                              <span className="truncate">
-                                {doc?.originalName || doc?.title || t('documents.documentFallback')}
-                              </span>
-                            </span>
-                            {dateLabel && (
-                              <span className="tabular-nums shrink-0">{dateLabel}</span>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
+                  <div className={grid}>
+                    {filteredSummaries.map((item) => (
+                      <SummaryCard
+                        key={item.id}
+                        {...summaryProps(item)}
+                        onOpen={() => setActiveSummary(item)}
+                        onDelete={() => setConfirmDeleteSummary(item)}
+                      />
+                    ))}
                   </div>
                 )
               ) : (
-                /* TAB 2: UNSUMMARIZED — Clean List View Inside Single Rounded Container */
                 unsummarizedDocs.length === 0 ? (
                   <div className="py-14 px-6 rounded-xl bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-white/[0.06] text-center space-y-2.5">
                     <div className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
@@ -534,64 +423,40 @@ function SummariesPageContent() {
                     {t('documents.noMatchingSummary', { query: searchQuery })}
                   </div>
                 ) : (
-                  <div className="bg-white dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-white/[0.06] rounded-xl overflow-hidden divide-y divide-zinc-100 dark:divide-white/[0.06]">
-                    {filteredUnsummarizedDocs.map((doc) => {
-                      const sub = subjectMap.get(doc.subjectId);
-                      const isGenerating = generatingDocId === doc.id;
-                      const isHighlighted = highlightedDocId === doc.id;
-                      return (
-                        <div
-                          key={doc.id}
-                          id={`unsummarized-doc-${doc.id}`}
-                          className={`px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 transition-colors ${
-                            isHighlighted
-                              ? 'bg-zinc-100/90 dark:bg-zinc-800/80 ring-1 ring-inset ring-zinc-900/20 dark:ring-zinc-100/25'
-                              : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40'
-                          }`}
-                        >
-                          <div className="min-w-0 flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-lg bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200/70 dark:border-white/[0.06] flex items-center justify-center text-zinc-400 shrink-0">
-                              <FileText size={16} />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
-                                {doc.title}
-                              </div>
-                              <div className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5 flex items-center gap-1.5">
-                                {sub && (
-                                  <span
-                                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: sub.colorHex || '#71717A' }}
-                                  />
-                                )}
-                                <span className="truncate">
-                                  {sub ? sub.title : t('documents.documentFallback')}
-                                </span>
-                                {doc.metadata?.pageCount ? (
-                                  <span className="shrink-0 tabular-nums">
-                                    · {doc.metadata.pageCount} {t('common.pages')}
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
+                  <div className={grid}>
+                    {filteredUnsummarizedDocs.map((doc) => (
+                      <article
+                        key={doc.id}
+                        id={`unsummarized-doc-${doc.id}`}
+                        className={`${cardStyle} ${highlightedDocId === doc.id ? 'ring-2 ring-sky-400' : ''}`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-3">
+                            <SubjectBadge subject={subjectMap.get(doc.subjectId)} />
+                            <FileTypeVisual fileType={doc.fileType} size="sm" />
                           </div>
-
-                          <button
-                            type="button"
-                            disabled={generatingDocId !== null}
-                            onClick={() => void handleGenerateForDoc(doc)}
-                            className="bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-100 hover:text-zinc-900 hover:border-zinc-300 dark:bg-zinc-900 dark:text-zinc-300 dark:border-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 text-xs font-medium px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 shrink-0"
-                          >
-                            {isGenerating && <Loader2 size={13} className="animate-spin" />}
-                            <span>
-                              {isGenerating
-                                ? t('documents.generatingSummary')
-                                : t('documents.generateSummary')}
-                            </span>
-                          </button>
+                          <h2 className="mt-3 text-base font-bold text-slate-900 dark:text-zinc-100 line-clamp-2 break-words">
+                            {doc.title}
+                          </h2>
+                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              disabled={generatingDocId !== null}
+                              onClick={() => void handleGenerateForDoc(doc)}
+                              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-zinc-700 py-2 px-3 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-60"
+                            >
+                              {generatingDocId === doc.id && <Loader2 size={14} className="animate-spin" />}
+                              {t(generatingDocId === doc.id ? 'documents.generatingSummary' : 'documents.generateSummary')}
+                            </button>
+                            {doc.metadata?.pageCount ? (
+                              <span className="text-xs text-slate-500 dark:text-zinc-400">{doc.metadata.pageCount} {t('common.pages')}</span>
+                            ) : null}
+                          </div>
                         </div>
-                      );
-                    })}
+                        <footer className="mt-4 pt-3 flex items-center justify-between gap-3 border-t border-slate-100 dark:border-zinc-800/80 text-xs text-slate-400 dark:text-zinc-400">
+                          <SourceLine name={doc.originalName || doc.title} date={formatShortDate(doc.createdAt, lang)} />
+                        </footer>
+                      </article>
+                    ))}
                   </div>
                 )
               )}
@@ -600,77 +465,12 @@ function SummariesPageContent() {
         </div>
       </div>
 
-      {/* Full Summary Reader Modal */}
       {activeSummary && (
-        <div
-          className="dms-modal-backdrop p-3 sm:p-6"
-          onClick={() => !isRegenerating && setActiveSummary(null)}
-        >
-          <div
-            className="w-[94vw] max-w-5xl h-[90vh] bg-surface border border-border-default rounded-2xl shadow-xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="dms-modal-header shrink-0">
-              <div className="min-w-0 pr-2">
-                <h3 className="font-semibold text-base text-text-primary truncate">
-                  {activeSummary.title}
-                </h3>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleCopySummary(activeSummary)}
-                  className="h-8 px-2.5 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title={t('documents.copySummaryTooltip')}
-                >
-                  {copiedId === activeSummary.id ? (
-                    <Check size={13} className="text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <Copy size={13} />
-                  )}
-                  <span className="hidden sm:inline">{t('common.copy')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isRegenerating}
-                  onClick={() => void handleRegenerateActive()}
-                  className="h-8 px-2.5 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                  title={t('documents.regenerate')}
-                >
-                  <RotateCw size={13} className={isRegenerating ? 'animate-spin' : ''} />
-                  <span className="hidden sm:inline">{t('documents.regenerate')}</span>
-                </button>
-                <Link
-                  href={`/documents/${activeSummary.documentId}?tab=summary`}
-                  className="h-8 px-3 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <BookOpen size={13} />
-                  <span>{t('documents.openOriginal')}</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setActiveSummary(null)}
-                  className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-hidden">
-              <SummaryTab
-                summary={activeSummary}
-                isLoading={isRegenerating}
-                hideToolbarAndTitle
-                onRegenerate={() => void handleRegenerateActive()}
-                onJumpToPage={() => {
-                  window.location.href = `/documents/${activeSummary.documentId}?tab=summary`;
-                }}
-              />
-            </div>
-          </div>
-        </div>
+        <SummaryReader
+          key={activeSummary.id}
+          {...summaryProps(activeSummary)}
+          onClose={() => setActiveSummary(null)}
+        />
       )}
 
       {/* Delete Summary Confirmation */}

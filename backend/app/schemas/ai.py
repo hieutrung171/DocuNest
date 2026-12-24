@@ -78,11 +78,30 @@ class FlashcardResponse(BaseModel):
     updated_at: datetime
 
 
+class ChatSessionCreate(BaseModel):
+    title: str | None = Field(default=None, max_length=255)
+    subject_id: str | None = None
+
+
+class ChatSessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    user_id: str
+    title: str
+    subject_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
 class ChatRequest(BaseModel):
     query: str = Field(min_length=1, max_length=4000)
     document_id: str | None = None
     subject_id: str | None = None
     conversation_id: str | None = None
+    session_id: str | None = None
+    allow_general_knowledge: bool = False
+    lang: Literal["vi", "en"] | None = None
 
 
 class ChatMessageResponse(BaseModel):
@@ -90,6 +109,7 @@ class ChatMessageResponse(BaseModel):
 
     id: str
     user_id: str
+    session_id: str | None = None
     document_id: str | None = None
     subject_id: str | None = None
     conversation_id: str
@@ -99,9 +119,23 @@ class ChatMessageResponse(BaseModel):
     created_at: datetime
 
 
+class SuggestedSubjectInfo(BaseModel):
+    id: str
+    name: str
+
+
 class ChatExchangeResponse(BaseModel):
     user_message: ChatMessageResponse
     assistant_message: ChatMessageResponse
+    session: ChatSessionResponse | None = None
+    status: Literal[
+        "grounded",
+        "other_subject_match",
+        "not_found",
+        "general_knowledge",
+    ] = "grounded"
+    suggested_subject: SuggestedSubjectInfo | None = None
+    is_general_knowledge: bool = False
 
 
 class ExplainTopicRequest(BaseModel):
@@ -123,12 +157,12 @@ class GenerateMockExamRequest(BaseModel):
 
 class MockExamQuestionItem(BaseModel):
     id: str
-    document_id: str
-    document_title: str
+    document_id: str = ""
+    document_title: str = ""
     question: str
     options: list[dict[str, Any]]
-    explanation: str
-    difficulty: Literal["easy", "medium", "hard"]
+    explanation: str = ""
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
     reference_snippet: str | None = None
     tags: list[str] = Field(default_factory=list)
 
@@ -143,3 +177,40 @@ class MockExamResponse(BaseModel):
     medium_count: int
     hard_count: int
     questions: list[MockExamQuestionItem]
+
+
+class DifficultyBreakdown(BaseModel):
+    easy: int = 0
+    medium: int = 0
+    hard: int = 0
+
+
+class MockExamAttemptCreate(BaseModel):
+    subject_id: str | None = None
+    subject_name: str = Field(..., min_length=1, max_length=255)
+    duration_minutes: int = Field(default=15, ge=1, le=180)
+    is_retry: bool = False
+    time_spent_seconds: int = Field(default=0, ge=0)
+    questions: list[MockExamQuestionItem] = Field(..., min_length=1)
+    user_answers: dict[str, str] = Field(default_factory=dict)
+
+
+class MockExamAttemptSummaryResponse(BaseModel):
+    id: str
+    subject_id: str | None
+    subject_name: str
+    score: float
+    correct_count: int
+    total_questions: int
+    duration_minutes: int
+    is_retry: bool = False
+    difficulty_breakdown: DifficultyBreakdown
+    time_spent_seconds: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MockExamAttemptDetailResponse(MockExamAttemptSummaryResponse):
+    questions: list[MockExamQuestionItem]
+    user_answers: dict[str, str]

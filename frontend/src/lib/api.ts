@@ -1,3 +1,4 @@
+import { SUBJECT_PALETTE, getSubjectColor } from './subjectColors';
 import type {
   User,
   UserRole,
@@ -25,8 +26,12 @@ import type {
   Summary,
   QuizQuestion,
   QuizDifficulty,
+  MockExamAttemptSummary,
+  MockExamAttemptDetail,
+  MockExamQuestion,
   Flashcard,
   ChatMessage,
+  ChatSession,
   Citation,
   StudyStats,
   StudySessionSaveResult,
@@ -146,7 +151,12 @@ export async function apiFetch<T>(
  * and camelCase (legacy UI components) properties are populated.
  */
 export function normalizeSubject(sub: Subject): Subject {
-  const color = sub.color_hex || sub.colorHex || '#0D9488';
+  const color = getSubjectColor({
+    id: sub.id,
+    title: sub.title,
+    color_hex: sub.color_hex,
+    colorHex: sub.colorHex,
+  });
   const credits = sub.credit_hours ?? sub.creditHours ?? 3;
   const userId = sub.user_id || sub.userId || '';
   const createdAt = sub.created_at || sub.createdAt || new Date().toISOString();
@@ -278,7 +288,7 @@ export const subjectsApi = {
       description: data.description || null,
       semester: data.semester || null,
       credit_hours: data.credit_hours ?? 3,
-      color_hex: data.color_hex || '#0D9488',
+      color_hex: data.color_hex || SUBJECT_PALETTE[0],
     };
     const created = await apiFetch<Subject>('/subjects', {
       method: 'POST',
@@ -776,9 +786,19 @@ interface BackendFlashcard {
   updated_at: string;
 }
 
+interface BackendChatSession {
+  id: string;
+  user_id: string;
+  title: string;
+  subject_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 interface BackendChatMessage {
   id: string;
   user_id: string;
+  session_id?: string | null;
   document_id?: string | null;
   subject_id?: string | null;
   conversation_id: string;
@@ -786,6 +806,17 @@ interface BackendChatMessage {
   content: string;
   citations: Citation[];
   created_at: string;
+}
+
+function normalizeChatSession(raw: BackendChatSession): ChatSession {
+  return {
+    id: raw.id,
+    userId: raw.user_id,
+    title: raw.title,
+    subjectId: raw.subject_id ?? null,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+  };
 }
 
 function normalizeSummary(raw: BackendSummary): Summary {
@@ -843,6 +874,7 @@ function normalizeFlashcard(raw: BackendFlashcard): Flashcard {
 function normalizeChatMessage(raw: BackendChatMessage): ChatMessage {
   return {
     id: raw.id,
+    sessionId: raw.session_id ?? null,
     conversationId: raw.conversation_id,
     sender: raw.sender,
     content: raw.content,
@@ -1005,15 +1037,68 @@ export const aiApi = {
     return Array.isArray(list) ? list.map(normalizeChatMessage) : [];
   },
 
+  async listChatSessions(): Promise<ChatSession[]> {
+    const list = await apiFetch<BackendChatSession[]>('/ai/chat/sessions', {
+      method: 'GET',
+    });
+    return Array.isArray(list) ? list.map(normalizeChatSession) : [];
+  },
+
+  async createChatSession(payload?: {
+    title?: string;
+    subjectId?: string | null;
+  }): Promise<ChatSession> {
+    const raw = await apiFetch<BackendChatSession>('/ai/chat/sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: payload?.title || null,
+        subject_id:
+          payload?.subjectId && payload.subjectId !== 'all'
+            ? payload.subjectId
+            : null,
+      }),
+    });
+    return normalizeChatSession(raw);
+  },
+
+  async listSessionMessages(sessionId: string): Promise<ChatMessage[]> {
+    const list = await apiFetch<BackendChatMessage[]>(
+      `/ai/chat/sessions/${encodeURIComponent(sessionId)}/messages`,
+      { method: 'GET' }
+    );
+    return Array.isArray(list) ? list.map(normalizeChatMessage) : [];
+  },
+
+  async deleteChatSession(sessionId: string): Promise<void> {
+    await apiFetch<void>(
+      `/ai/chat/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' }
+    );
+  },
+
   async sendChatMessage(payload: {
     query: string;
     documentId?: string;
     subjectId?: string;
     conversationId?: string;
-  }): Promise<{ userMessage: ChatMessage; assistantMessage: ChatMessage }> {
+    sessionId?: string | null;
+    allowGeneralKnowledge?: boolean;
+    lang?: 'vi' | 'en';
+  }): Promise<{
+    userMessage: ChatMessage;
+    assistantMessage: ChatMessage;
+    session: ChatSession | null;
+    status: 'grounded' | 'other_subject_match' | 'not_found' | 'general_knowledge';
+    suggestedSubject: { id: string; name: string } | null;
+    isGeneralKnowledge: boolean;
+  }> {
     const res = await apiFetch<{
       user_message: BackendChatMessage;
       assistant_message: BackendChatMessage;
+      session?: BackendChatSession | null;
+      status?: 'grounded' | 'other_subject_match' | 'not_found' | 'general_knowledge';
+      suggested_subject?: { id: string; name: string } | null;
+      is_general_knowledge?: boolean;
     }>('/ai/chat', {
       method: 'POST',
       body: JSON.stringify({
@@ -1027,11 +1112,27 @@ export const aiApi = {
             ? payload.subjectId
             : null,
         conversation_id: payload.conversationId || null,
+        session_id: payload.sessionId || null,
+        allow_general_knowledge: Boolean(payload.allowGeneralKnowledge),
+        lang: payload.lang || null,
       }),
     });
+    const ragStatus = res.status || 'grounded';
+    const suggestedSubject = res.suggested_subject || null;
+    const isGeneralKnowledge = Boolean(res.is_general_knowledge);
+    const assistant = normalizeChatMessage(res.assistant_message);
+    assistant.ragStatus = ragStatus;
+    assistant.suggestedSubject = suggestedSubject;
+    assistant.isGeneralKnowledge = isGeneralKnowledge;
+    assistant.originalPrompt = payload.query;
+
     return {
       userMessage: normalizeChatMessage(res.user_message),
-      assistantMessage: normalizeChatMessage(res.assistant_message),
+      assistantMessage: assistant,
+      session: res.session ? normalizeChatSession(res.session) : null,
+      status: ragStatus,
+      suggestedSubject,
+      isGeneralKnowledge,
     };
   },
 
@@ -1133,6 +1234,173 @@ export const aiApi = {
       })),
     };
   },
+
+  async saveMockExamAttempt(payload: {
+    subjectId: string | null;
+    subjectName: string;
+    durationMinutes: number;
+    isRetry?: boolean;
+    timeSpentSeconds: number;
+    questions: MockExamQuestion[];
+    userAnswers: Record<string, string>;
+  }): Promise<MockExamAttemptSummary> {
+    const raw = await apiFetch<{
+      id: string;
+      subject_id: string | null;
+      subject_name: string;
+      score: number;
+      correct_count: number;
+      total_questions: number;
+      duration_minutes: number;
+      is_retry?: boolean;
+      difficulty_breakdown: { easy: number; medium: number; hard: number };
+      time_spent_seconds: number;
+      created_at: string;
+    }>('/ai/mock-exam/attempts', {
+      method: 'POST',
+      body: JSON.stringify({
+        subject_id: payload.subjectId,
+        subject_name: payload.subjectName,
+        duration_minutes: payload.durationMinutes,
+        is_retry: Boolean(payload.isRetry),
+        time_spent_seconds: payload.timeSpentSeconds,
+        questions: payload.questions.map((q) => ({
+          id: q.id,
+          document_id: q.documentId,
+          document_title: q.documentTitle,
+          question: q.question,
+          options: q.options,
+          explanation: q.explanation,
+          difficulty: q.difficulty,
+          reference_snippet: q.referenceSnippet || null,
+          tags: q.tags || [],
+        })),
+        user_answers: payload.userAnswers,
+      }),
+    });
+    return {
+      id: raw.id,
+      subjectId: raw.subject_id,
+      subjectName: raw.subject_name,
+      score: raw.score,
+      correctCount: raw.correct_count,
+      totalQuestions: raw.total_questions,
+      durationMinutes: raw.duration_minutes,
+      isRetry: Boolean(raw.is_retry),
+      difficultyBreakdown: {
+        easy: raw.difficulty_breakdown?.easy ?? 0,
+        medium: raw.difficulty_breakdown?.medium ?? 0,
+        hard: raw.difficulty_breakdown?.hard ?? 0,
+      },
+      timeSpentSeconds: raw.time_spent_seconds,
+      createdAt: raw.created_at,
+    };
+  },
+
+  async listMockExamAttempts(subjectId?: string): Promise<MockExamAttemptSummary[]> {
+    const query =
+      subjectId && subjectId !== 'all'
+        ? `?subject_id=${encodeURIComponent(subjectId)}`
+        : '';
+    const list = await apiFetch<
+      {
+        id: string;
+        subject_id: string | null;
+        subject_name: string;
+        score: number;
+        correct_count: number;
+        total_questions: number;
+        duration_minutes: number;
+        is_retry?: boolean;
+        difficulty_breakdown: { easy: number; medium: number; hard: number };
+        time_spent_seconds: number;
+        created_at: string;
+      }[]
+    >(`/ai/mock-exam/attempts${query}`, { method: 'GET' });
+    if (!Array.isArray(list)) return [];
+    return list.map((raw) => ({
+      id: raw.id,
+      subjectId: raw.subject_id,
+      subjectName: raw.subject_name,
+      score: raw.score,
+      correctCount: raw.correct_count,
+      totalQuestions: raw.total_questions,
+      durationMinutes: raw.duration_minutes,
+      isRetry: Boolean(raw.is_retry),
+      difficultyBreakdown: {
+        easy: raw.difficulty_breakdown?.easy ?? 0,
+        medium: raw.difficulty_breakdown?.medium ?? 0,
+        hard: raw.difficulty_breakdown?.hard ?? 0,
+      },
+      timeSpentSeconds: raw.time_spent_seconds,
+      createdAt: raw.created_at,
+    }));
+  },
+
+  async getMockExamAttempt(attemptId: string): Promise<MockExamAttemptDetail> {
+    const raw = await apiFetch<{
+      id: string;
+      subject_id: string | null;
+      subject_name: string;
+      score: number;
+      correct_count: number;
+      total_questions: number;
+      duration_minutes: number;
+      is_retry?: boolean;
+      difficulty_breakdown: { easy: number; medium: number; hard: number };
+      time_spent_seconds: number;
+      created_at: string;
+      questions: {
+        id: string;
+        document_id: string;
+        document_title: string;
+        question: string;
+        options: { id: string; text: string; isCorrect: boolean }[];
+        explanation: string;
+        difficulty: 'easy' | 'medium' | 'hard';
+        reference_snippet?: string | null;
+        tags?: string[];
+      }[];
+      user_answers: Record<string, string>;
+    }>(`/ai/mock-exam/attempts/${encodeURIComponent(attemptId)}`, {
+      method: 'GET',
+    });
+    return {
+      id: raw.id,
+      subjectId: raw.subject_id,
+      subjectName: raw.subject_name,
+      score: raw.score,
+      correctCount: raw.correct_count,
+      totalQuestions: raw.total_questions,
+      durationMinutes: raw.duration_minutes,
+      isRetry: Boolean(raw.is_retry),
+      difficultyBreakdown: {
+        easy: raw.difficulty_breakdown?.easy ?? 0,
+        medium: raw.difficulty_breakdown?.medium ?? 0,
+        hard: raw.difficulty_breakdown?.hard ?? 0,
+      },
+      timeSpentSeconds: raw.time_spent_seconds,
+      createdAt: raw.created_at,
+      questions: (raw.questions || []).map((q) => ({
+        id: q.id,
+        documentId: q.document_id,
+        documentTitle: q.document_title,
+        question: q.question,
+        options: q.options || [],
+        explanation: q.explanation || '',
+        difficulty: q.difficulty || 'medium',
+        referenceSnippet: q.reference_snippet || undefined,
+        tags: q.tags || [],
+      })),
+      userAnswers: raw.user_answers || {},
+    };
+  },
+
+  async deleteMockExamAttempt(attemptId: string): Promise<void> {
+    await apiFetch<void>(`/ai/mock-exam/attempts/${encodeURIComponent(attemptId)}`, {
+      method: 'DELETE',
+    });
+  },
 };
 
 // -------------------------------------------------------------
@@ -1157,6 +1425,9 @@ export const studyApi = {
 
   async recordSession(payload: {
     durationSeconds: number;
+    activeSeconds?: number;
+    interactionCount?: number;
+    hasSubstantiveAction?: boolean;
     goal?: string | null;
     completedGoals?: string[];
     documentIds?: string[];
@@ -1165,6 +1436,12 @@ export const studyApi = {
       method: 'POST',
       body: JSON.stringify({
         duration_seconds: Math.max(0, Math.round(payload.durationSeconds)),
+        active_seconds:
+          payload.activeSeconds !== undefined
+            ? Math.max(0, Math.round(payload.activeSeconds))
+            : Math.max(0, Math.round(payload.durationSeconds)),
+        interaction_count: Math.max(0, Math.round(payload.interactionCount ?? 0)),
+        has_substantive_action: Boolean(payload.hasSubstantiveAction),
         goal: payload.goal || null,
         completed_goals: payload.completedGoals || [],
         document_ids: payload.documentIds || [],
@@ -1198,7 +1475,13 @@ function normalizeNote(raw: BackendNote): Note {
     documentTitle: raw.document_title ?? null,
     subjectId: raw.subject_id ?? null,
     subjectTitle: raw.subject_title ?? null,
-    subjectColor: raw.subject_color ?? null,
+    subjectColor: raw.subject_id || raw.subject_title
+      ? getSubjectColor({
+          id: raw.subject_id,
+          name: raw.subject_title,
+          color: raw.subject_color,
+        })
+      : null,
     title: raw.title ?? '',
     content: raw.content ?? '',
     createdAt: raw.created_at,
@@ -1233,6 +1516,7 @@ export const notesApi = {
         content: payload.content ?? '',
         document_id: payload.documentId ?? null,
         upsert_by_document: Boolean(payload.upsertByDocument),
+        subject_id: payload.subjectId ?? null,
       }),
     });
     return normalizeNote(raw);

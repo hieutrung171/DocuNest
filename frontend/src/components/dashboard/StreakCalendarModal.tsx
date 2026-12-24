@@ -229,7 +229,7 @@ export const StreakCalendarModal: React.FC<StreakCalendarModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-w-md w-full max-h-[90vh] overflow-y-auto thin-scrollbar rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900 shadow-2xl"
+        className="max-w-lg w-full max-h-[90vh] overflow-y-auto thin-scrollbar rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-zinc-900 shadow-2xl"
       >
         {/* Top Hero Header — Duolingo Warm Amber Gradient */}
         <div className="bg-gradient-to-br from-amber-500 to-orange-500 text-white p-6 relative">

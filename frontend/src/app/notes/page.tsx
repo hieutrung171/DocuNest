@@ -14,7 +14,6 @@ import {
   ArrowLeft,
   Loader2,
   X,
-  Clock,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
@@ -22,6 +21,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { notesApi, subjectsApi } from '@/lib/api';
+import { getSubjectColor } from '@/lib/subjectColors';
 import type { Note, Subject } from '@/types';
 
 function formatRelativeTime(iso: string, lang: 'vi' | 'en'): string {
@@ -55,6 +55,12 @@ export default function NotesPage() {
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const hydratedRef = useRef(false);
+  const writeQueue = useRef(Promise.resolve());
+  const flushCurrent = useRef<() => Promise<boolean | undefined>>(async () => undefined);
+  const pendingWrites = useRef(0);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const openedLink = useRef(false);
   const [mobilePane, setMobilePane] = useState<'list' | 'editor'>('list');
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -115,6 +121,13 @@ export default function NotesPage() {
           q: searchQuery.trim() || undefined,
         });
         if (!active) return;
+        if (await flushCurrent.current() === false || !active) return;
+        const target = new URLSearchParams(window.location.search).get('noteId');
+        if (!openedLink.current && target && list.some(note => note.id === target)) {
+          openedLink.current = true;
+          setSelectedNoteId(target);
+          setMobilePane('editor');
+        }
         setNotes(list);
         setSelectedNoteId((prev) => {
           if (prev && list.some((item) => item.id === prev)) return prev;
@@ -142,16 +155,18 @@ export default function NotesPage() {
     const targetId = lastSavedRef.current.id;
     if (!targetId) return;
     if (
-      draftTitle === lastSavedRef.current.title &&
+      !pendingWrites.current && draftTitle === lastSavedRef.current.title &&
       draftContent === lastSavedRef.current.content
     ) {
       return;
     }
-    try {
+    pendingWrites.current += 1;
+    const operation = writeQueue.current.then(async () => {
       const updated = await notesApi.update(targetId, {
         title: draftTitle,
         content: draftContent,
       });
+      if (lastSavedRef.current.id !== targetId) return;
       lastSavedRef.current = {
         id: updated.id,
         title: updated.title,
@@ -162,11 +177,21 @@ export default function NotesPage() {
           .map((item) => (item.id === updated.id ? updated : item))
           .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
       );
-      setSaveState('saved');
+      if (pendingWrites.current === 1) setSaveState('saved');
+    });
+    writeQueue.current = operation.catch(() => {});
+    try {
+      await operation;
+      return true;
     } catch {
       setSaveState('error');
+      return false;
+    } finally {
+      pendingWrites.current--;
     }
   }, [draftTitle, draftContent]);
+
+  flushCurrent.current = flushPendingSave;
 
   // Hydrate editor whenever selectedNoteId changes
   useEffect(() => {
@@ -179,6 +204,7 @@ export default function NotesPage() {
       return;
     }
     if (lastSavedRef.current.id !== selectedNote.id) {
+      hydratedRef.current = true;
       setDraftTitle(selectedNote.title);
       setDraftContent(selectedNote.content);
       lastSavedRef.current = {
@@ -191,59 +217,27 @@ export default function NotesPage() {
     }
   }, [selectedNote]);
 
-  // Debounced auto-save when editing title or content
   useEffect(() => {
-    if (!selectedNoteId || lastSavedRef.current.id !== selectedNoteId) return;
-    if (
-      draftTitle === lastSavedRef.current.title &&
-      draftContent === lastSavedRef.current.content
-    ) {
+    if (!selectedNoteId || lastSavedRef.current.id !== selectedNoteId || hydratedRef.current) {
+      hydratedRef.current = false;
       return;
     }
-
+    if (draftTitle === lastSavedRef.current.title && draftContent === lastSavedRef.current.content && !pendingWrites.current) {
+      setSaveState('saved');
+      return;
+    }
     setSaveState('saving');
-    const targetId = selectedNoteId;
-    const titleToSave = draftTitle;
-    const contentToSave = draftContent;
-
-    const timer = window.setTimeout(async () => {
-      try {
-        const updated = await notesApi.update(targetId, {
-          title: titleToSave,
-          content: contentToSave,
-        });
-        if (lastSavedRef.current.id === targetId) {
-          lastSavedRef.current = {
-            id: updated.id,
-            title: updated.title,
-            content: updated.content,
-          };
-          setSaveState('saved');
-        }
-        setNotes((prev) =>
-          prev
-            .map((item) => (item.id === updated.id ? updated : item))
-            .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-        );
-      } catch {
-        if (lastSavedRef.current.id === targetId) {
-          setSaveState('error');
-        }
-      }
-    }, 750);
-
+    const timer = window.setTimeout(() => void flushPendingSave(), 800);
     saveTimerRef.current = timer;
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [draftTitle, draftContent, selectedNoteId]);
+    return () => window.clearTimeout(timer);
+  }, [draftTitle, draftContent, selectedNoteId, flushPendingSave]);
 
   const handleSelectNote = async (noteId: string) => {
     if (noteId === selectedNoteId) {
       setMobilePane('editor');
       return;
     }
-    await flushPendingSave();
+    if (await flushPendingSave() === false) return;
     setSelectedNoteId(noteId);
     setMobilePane('editor');
   };
@@ -252,7 +246,7 @@ export default function NotesPage() {
     if (isCreating) return;
     setIsCreating(true);
     try {
-      await flushPendingSave();
+      if (await flushPendingSave() === false) return;
       const created = await notesApi.create({
         title: '',
         content: '',
@@ -343,11 +337,11 @@ export default function NotesPage() {
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
-        <div className="dms-content-wrapper">
-          <div className="flex-1 flex overflow-hidden min-h-0 bg-canvas dark:bg-zinc-950">
-            {/* LEFT COLUMN: Notes List (~340px on desktop) */}
+        <div className="dms-content-wrapper bg-[#F4F7FB] dark:bg-zinc-950">
+          <div className="flex-1 flex gap-5 p-3 md:p-6 overflow-hidden min-h-0 bg-[#F4F7FB] dark:bg-zinc-950">
+            {/* LEFT COLUMN: Notes List (~320-384px on desktop) */}
             <aside
-              className={`w-full md:w-[340px] lg:w-[360px] shrink-0 border-r border-zinc-200 dark:border-white/[0.06] bg-surface dark:bg-zinc-900/40 flex flex-col overflow-hidden ${
+              className={`w-full md:w-80 xl:w-96 shrink-0 rounded-2xl shadow-xs border border-slate-200/70 dark:border-white/[0.06] bg-white dark:bg-zinc-900 flex flex-col overflow-hidden ${
                 mobilePane === 'editor' ? 'hidden md:flex' : 'flex'
               }`}
             >
@@ -355,7 +349,7 @@ export default function NotesPage() {
               <div className="p-4 border-b border-zinc-200/80 dark:border-white/[0.06] space-y-3 shrink-0">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <h1 className="text-base font-semibold tracking-tight text-text-primary truncate">
+                    <h1 className="text-lg font-bold tracking-tight text-text-primary truncate">
                       {t('notes.pageTitle')}
                     </h1>
                     <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-text-muted">
@@ -450,9 +444,9 @@ export default function NotesPage() {
                         key={note.id}
                         type="button"
                         onClick={() => void handleSelectNote(note.id)}
-                        className={`w-full text-left p-3 rounded-lg transition-colors cursor-pointer space-y-1.5 ${
+                        className={`w-full text-left p-3.5 rounded-xl border border-transparent transition-colors cursor-pointer space-y-1.5 ${
                           isActive
-                            ? 'bg-zinc-100 dark:bg-zinc-800/90 text-text-primary'
+                            ? 'bg-sky-50/80 !border-sky-200/80 dark:bg-sky-500/10 dark:!border-sky-500/30 text-text-primary'
                             : 'hover:bg-zinc-100/60 dark:hover:bg-zinc-800/40 text-text-secondary'
                         }`}
                       >
@@ -481,7 +475,13 @@ export default function NotesPage() {
                               <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-white/[0.06] text-zinc-600 dark:text-zinc-300 max-w-[140px] truncate">
                                 <span
                                   className="w-1.5 h-1.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: note.subjectColor || '#0D9488' }}
+                                  style={{
+                                    backgroundColor: getSubjectColor({
+                                      id: note.subjectId,
+                                      name: note.subjectTitle,
+                                      color: note.subjectColor,
+                                    }),
+                                  }}
                                 />
                                 <span className="truncate">{note.subjectTitle}</span>
                               </span>
@@ -503,7 +503,7 @@ export default function NotesPage() {
 
             {/* RIGHT COLUMN: Distraction-Free Note Editor */}
             <section
-              className={`flex-1 flex flex-col min-w-0 overflow-hidden bg-canvas dark:bg-zinc-950 ${
+              className={`flex-1 flex flex-col min-w-0 overflow-hidden rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-xs bg-white dark:bg-zinc-900 ${
                 mobilePane === 'list' ? 'hidden md:flex' : 'flex'
               }`}
             >
@@ -525,7 +525,7 @@ export default function NotesPage() {
                         {saveState === 'saving' ? (
                           <Loader2 size={12} className="animate-spin shrink-0 text-zinc-400" />
                         ) : (
-                          <Clock size={12} className="shrink-0 text-zinc-400" />
+                          <span className={`size-2 rounded-full ${saveState === 'error' ? 'bg-rose-500' : 'bg-emerald-500'}`} />
                         )}
                         <span
                           className={`truncate ${
@@ -608,9 +608,9 @@ export default function NotesPage() {
                     </div>
                   </div>
 
-                  {/* Clean Writing Surface */}
-                  <div className="flex-1 overflow-y-auto thin-scrollbar px-5 sm:px-10 py-7">
-                    <div className="max-w-3xl mx-auto w-full min-h-full flex flex-col">
+                  {/* Clean Full-Width Writing Surface */}
+                  <div className="flex-1 overflow-y-auto thin-scrollbar px-5 sm:px-8 md:px-12 py-6">
+                    <div className="w-full max-w-none min-h-full flex flex-col">
                       {/* Linked Document / Subject Meta Line */}
                       {(selectedNote.documentTitle || selectedNote.subjectTitle) && (
                         <div className="flex items-center gap-2 flex-wrap mb-3 text-xs text-zinc-500 dark:text-zinc-400">
@@ -619,7 +619,11 @@ export default function NotesPage() {
                               <span
                                 className="w-1.5 h-1.5 rounded-full"
                                 style={{
-                                  backgroundColor: selectedNote.subjectColor || '#0D9488',
+                                  backgroundColor: getSubjectColor({
+                                    id: selectedNote.subjectId,
+                                    name: selectedNote.subjectTitle,
+                                    color: selectedNote.subjectColor,
+                                  }),
                                 }}
                               />
                               <span>{selectedNote.subjectTitle}</span>
@@ -642,16 +646,30 @@ export default function NotesPage() {
                         onChange={(e) => setDraftTitle(e.target.value)}
                         placeholder={t('notes.titlePlaceholder')}
                         maxLength={255}
-                        className="w-full bg-transparent text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none pb-3 border-b border-zinc-200/70 dark:border-white/[0.06]"
+                        className="w-full bg-transparent text-2xl md:text-3xl font-bold tracking-tight text-text-primary placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none pb-3 border-b border-zinc-200/70 dark:border-white/[0.06]"
                       />
 
-                      {/* Direct Editable Content */}
-                      <textarea
+                      <div className="flex flex-wrap gap-1 border-b border-slate-100 dark:border-zinc-800 py-2">
+                        {[
+                          ['Tiêu đề', 'Heading', '## ', ''], ['In đậm', 'Bold', '**', '**'],
+                          ['In nghiêng', 'Italic', '*', '*'], ['Danh sách', 'List', '- ', ''], ['Checklist', 'Checklist', '- [ ] ', ''],
+                        ].map(([vi, en, prefix, suffix]) => (
+                          <button key={en} className="rounded-lg px-2 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-sky-50 dark:hover:bg-zinc-800" onClick={() => {
+                            const field = bodyRef.current;
+                            if (!field) return;
+                            const { selectionStart: start, selectionEnd: end } = field;
+                            const lineBreak = !suffix && start && draftContent[start - 1] !== '\n' ? '\n' : '';
+                            setDraftContent(draftContent.slice(0, start) + lineBreak + prefix + draftContent.slice(start, end) + suffix + draftContent.slice(end));
+                            requestAnimationFrame(() => { field.focus(); field.setSelectionRange(start + lineBreak.length + prefix.length, end + lineBreak.length + prefix.length); });
+                          }}>{lang === 'vi' ? vi : en}</button>
+                        ))}
+                      </div>
+                      <textarea ref={bodyRef}
                         value={draftContent}
                         onChange={(e) => setDraftContent(e.target.value)}
                         placeholder={t('notes.contentPlaceholder')}
                         spellCheck={false}
-                        className="flex-1 w-full min-h-[420px] pt-5 bg-transparent resize-none text-sm sm:text-[15px] text-text-primary placeholder:text-zinc-400 dark:placeholder:text-zinc-600 leading-relaxed focus:outline-none"
+                        className="flex-1 w-full min-h-[420px] pt-5 bg-transparent resize-none text-[15px] text-text-primary placeholder:text-zinc-400 dark:placeholder:text-zinc-600 leading-7 focus:outline-none"
                       />
                     </div>
                   </div>

@@ -88,7 +88,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
       {!hideToolbar && (
       <div
         className={`${
-          compactToolbar ? 'h-10' : 'h-11'
+          compactToolbar ? 'h-11 gap-2' : 'h-11'
         } px-4 bg-surface border-b border-border-default flex items-center justify-between gap-3 shrink-0 text-xs`}
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -144,7 +144,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                   ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
                   : 'border-border-default bg-surface hover:bg-canvas text-text-secondary hover:text-primary'
               }`}
-              title="Dùng Gemini AI đọc chữ và công thức từ PDF scan / ảnh"
+              title={lang === 'en' ? 'Extract text and formulas' : 'Đọc chữ và công thức'}
             >
               {isExtracting ? (
                 <Clock size={12} className="animate-spin" />
@@ -152,7 +152,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                 <ScanText size={12} />
               )}
               <span className="hidden sm:inline">
-                {isExtracting ? 'Đang quét OCR...' : 'Quét OCR AI'}
+                {isExtracting ? (lang === 'en' ? 'Scanning…' : 'Đang quét…') : 'OCR'}
               </span>
             </button>
           )}
@@ -164,24 +164,24 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                 onClick={() => setViewMode('file')}
                 className={`px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
                   viewMode === 'file'
-                    ? 'bg-surface text-text-primary shadow-xs'
+                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
               >
                 <Eye size={12} />
-                <span>PDF gốc</span>
+                <span>PDF</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('text')}
                 className={`px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
                   viewMode === 'text'
-                    ? 'bg-surface text-text-primary shadow-xs'
+                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
               >
                 <AlignLeft size={12} />
-                <span>Văn bản</span>
+                <span>{lang === 'en' ? 'Text' : 'Văn bản'}</span>
               </button>
             </div>
           )}
@@ -192,10 +192,11 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               download={document.originalName}
+              aria-label={lang === 'en' ? 'Download' : 'Tải xuống'}
               className="px-2.5 py-1 rounded-md border border-border-default bg-surface hover:bg-canvas text-[11px] font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors"
             >
               <Download size={12} />
-              <span className="hidden sm:inline">Tải gốc</span>
+              <span className="hidden sm:inline">{lang === 'en' ? 'Download' : 'Tải xuống'}</span>
             </a>
           )}
         </div>
@@ -227,14 +228,14 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
           onMouseUp={handleMouseUp}
           className="flex-1 h-full overflow-y-auto p-4 md:p-8 flex flex-col items-center select-text"
         >
-          <div className="w-full max-w-[760px] bg-surface rounded-xl border border-border-default p-6 md:p-10 mb-8 text-text-primary leading-relaxed space-y-5">
+          <div className="w-full max-w-4xl bg-surface rounded-xl border border-border-default p-6 md:p-10 mb-8 text-text-primary leading-relaxed space-y-5">
             <div className="pb-4 border-b border-border-subtle">
               <h2 className="text-lg font-semibold text-text-primary tracking-tight">
                 {document.title}
               </h2>
               {!isReadOnlyViewer && !disableSelectionMenu && (
                 <p className="text-xs text-text-muted mt-1">
-                  Bôi đen bất kỳ đoạn văn bản nào bên dưới để hỏi AI hoặc tạo nhanh thẻ Flashcard.
+                  {lang === 'en' ? 'Select text to ask a question or create a flashcard.' : 'Chọn văn bản để đặt câu hỏi hoặc tạo thẻ ghi nhớ.'}
                 </p>
               )}
             </div>
@@ -247,13 +248,13 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                   <div className="text-xs">
                     <div className="font-semibold text-amber-900 dark:text-amber-200">
                       {isExtracting
-                        ? 'AI đang quét OCR toàn bộ trang PDF scan...'
-                        : 'Phát hiện tệp PDF có ít lớp chữ (dạng ảnh scan hoặc chứa nhiều ảnh công thức)'}
+                        ? (lang === 'en' ? 'Scanning the PDF…' : 'AI đang quét OCR toàn bộ trang PDF scan...')
+                        : (lang === 'en' ? 'This PDF contains little selectable text.' : 'Phát hiện tệp PDF có ít lớp chữ (dạng ảnh scan hoặc chứa nhiều ảnh công thức)')}
                     </div>
                     <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 mt-0.5">
                       {isExtracting
-                        ? 'Hệ thống đang chuyển đổi nội dung và công thức sang văn bản. Trang sẽ tự cập nhật khi xong.'
-                        : 'Bấm Quét OCR để Gemini AI đọc toàn bộ chữ và công thức LaTeX, giúp Tóm tắt / Quiz / Hỏi đáp chính xác.'}
+                        ? (lang === 'en' ? 'Extracted text will appear here when scanning finishes.' : 'Hệ thống đang chuyển đổi nội dung và công thức sang văn bản. Trang sẽ tự cập nhật khi xong.')
+                        : (lang === 'en' ? 'Run OCR to extract text and formulas.' : 'Bấm Quét OCR để Gemini AI đọc toàn bộ chữ và công thức LaTeX, giúp Tóm tắt / Quiz / Hỏi đáp chính xác.')}
                     </p>
                   </div>
                 </div>
@@ -264,7 +265,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
                     className="btn btn-cta py-1.5 px-3 text-xs shrink-0 cursor-pointer"
                   >
                     <ScanText size={14} />
-                    <span>Quét OCR bằng AI</span>
+                    <span>{lang === 'en' ? 'Run OCR' : 'Quét OCR'}</span>
                   </button>
                 )}
               </div>
@@ -278,15 +279,15 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               <div className="py-10 text-center space-y-2">
                 <p className="text-sm font-medium text-text-primary">
                   {isExtracting
-                    ? 'Đang trích xuất nội dung từ ảnh scan...'
-                    : 'Chưa có văn bản trích xuất cho tài liệu này'}
+                    ? (lang === 'en' ? 'Extracting text…' : 'Đang trích xuất nội dung từ ảnh scan...')
+                    : (lang === 'en' ? 'No extracted text is available.' : 'Chưa có văn bản trích xuất cho tài liệu này')}
                 </p>
                 <p className="text-xs text-text-muted max-w-md mx-auto">
                   {isPdf
-                    ? 'Tệp PDF dạng ảnh scan không có lớp chữ sẵn. Hãy bấm nút "Quét OCR bằng AI" ở trên để đọc nội dung.'
+                    ? (lang === 'en' ? 'Run OCR to read this scanned PDF.' : 'Tệp PDF dạng ảnh scan không có lớp chữ sẵn. Hãy bấm nút "Quét OCR bằng AI" ở trên để đọc nội dung.')
                     : isReadOnlyViewer
-                      ? 'Không thể trích xuất văn bản tự động từ tệp này.'
-                      : 'Không thể trích xuất văn bản tự động từ tệp này. Bạn vẫn có thể tải tệp gốc về máy.'}
+                      ? (lang === 'en' ? 'Automatic extraction is unavailable.' : 'Không thể trích xuất văn bản tự động từ tệp này.')
+                      : (lang === 'en' ? 'Automatic extraction is unavailable. You can download the original file.' : 'Không thể trích xuất văn bản tự động từ tệp này. Bạn vẫn có thể tải tệp gốc về máy.')}
                 </p>
               </div>
             )}

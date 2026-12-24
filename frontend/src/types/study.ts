@@ -22,6 +22,10 @@ export interface StudySessionRecord {
   id: string;
   user_id: string;
   duration_seconds: number;
+  active_seconds?: number;
+  interaction_count?: number;
+  has_substantive_action?: boolean;
+  streak_qualified?: boolean;
   goal?: string | null;
   completed_goals: string[];
   document_ids: string[];
@@ -31,6 +35,8 @@ export interface StudySessionRecord {
 
 export interface StudySessionSaveResult {
   saved: boolean;
+  qualified?: boolean;
+  disqualified_reason?: string | null;
   session: StudySessionRecord | null;
   stats: StudyStats;
 }

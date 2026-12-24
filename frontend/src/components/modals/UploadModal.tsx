@@ -272,7 +272,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   return (
     <div className="dms-modal-backdrop" onClick={handleResetAndClose}>
-      <div className="dms-modal max-w-lg" onClick={(e) => e.stopPropagation()}>
+      <div className="dms-modal max-w-xl" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="dms-modal-header">
           <div>

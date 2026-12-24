@@ -1,6 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  CURSOR_EFFECT_EVENT,
+  getCursorEffectEnabled,
+} from '@/lib/clientPreferences';
 
 interface TrailPoint {
   x: number;
@@ -30,9 +34,34 @@ function isDarkTheme(): boolean {
 
 export const CursorEffect: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [enabled, setEnabled] = useState<boolean>(true);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    setEnabled(getCursorEffectEnabled());
+
+    const handleToggle = (e: Event) => {
+      const custom = e as CustomEvent<boolean>;
+      if (typeof custom.detail === 'boolean') {
+        setEnabled(custom.detail);
+      } else {
+        setEnabled(getCursorEffectEnabled());
+      }
+    };
+
+    const handleStorage = () => {
+      setEnabled(getCursorEffectEnabled());
+    };
+
+    window.addEventListener(CURSOR_EFFECT_EVENT, handleToggle);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(CURSOR_EFFECT_EVENT, handleToggle);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined') return;
 
     const coarseQuery = window.matchMedia('(pointer: coarse)');
     const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -223,7 +252,9 @@ export const CursorEffect: React.FC = () => {
       document.documentElement.removeEventListener('mouseleave', handleClearTrail);
       window.removeEventListener('blur', handleClearTrail);
     };
-  }, []);
+  }, [enabled]);
+
+  if (!enabled) return null;
 
   return (
     <canvas

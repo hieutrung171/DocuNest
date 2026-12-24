@@ -51,18 +51,18 @@
   --color-cta-subtle: var(--color-cta-50);
 
   /* ==========================================================================
-     2. NEUTRALS & SURFACES (Light Mode)
+     2. NEUTRALS & SURFACES (Light Mode — Clean SaaS Cool Slate Canvas)
      ========================================================================== */
-  --bg-canvas: #f8fafc;        /* App outer canvas background (Slate 50) */
-  --bg-surface: #ffffff;       /* Cards, modals, main content panes */
+  --bg-canvas: #f4f7fb;        /* Cool soothing SaaS outer canvas */
+  --bg-surface: #ffffff;       /* Crisp pure white cards, modals, panes */
   --bg-surface-hover: #f1f5f9; /* Row/Card hover states */
   --bg-surface-active: #e2e8f0;/* Pressed or selected row */
-  --bg-sidebar: #f8fafc;       /* Navigation sidebar */
-  --bg-header: rgba(255, 255, 255, 0.85); /* Sticky header with glass blur */
+  --bg-sidebar: #ffffff;       /* Clean white navigation sidebar */
+  --bg-header: rgba(255, 255, 255, 0.88); /* Sticky header with glass blur */
   --bg-toolbar: #ffffff;
 
-  --border-subtle: #f1f5f9;
-  --border-default: #e2e8f0;   /* Borders for cards, dividers, inputs */
+  --border-subtle: rgba(241, 245, 249, 0.9);
+  --border-default: rgba(226, 232, 240, 0.75); /* Soft slate-200/70 borders */
   --border-strong: #cbd5e1;
   --border-focus: var(--color-primary-500);
 
@@ -248,12 +248,12 @@
 .dark {
   /* Pure Neutral Surfaces (zero navy/blue tint) */
   --bg-canvas: #09090b;             /* Main canvas (zinc-950) */
-  --bg-surface: #111113;            /* Cards, dialogs, elevated panes */
-  --bg-surface-hover: #18181b;      /* Hover & input fill (zinc-900) */
-  --bg-surface-active: #1f1f23;     /* Active / pressed surface */
-  --bg-sidebar: #0e0e11;            /* Sidebar surface subtly lifted from canvas */
-  --bg-header: rgba(9, 9, 11, 0.82);/* Frosted header */
-  --bg-toolbar: #111113;
+  --bg-surface: #18181b;            /* Cards, dialogs, elevated panes (zinc-900) */
+  --bg-surface-hover: #222226;      /* Hover & input fill */
+  --bg-surface-active: #27272a;     /* Active / pressed surface */
+  --bg-sidebar: #18181b;            /* Sidebar surface (zinc-900) */
+  --bg-header: rgba(9, 9, 11, 0.85);/* Frosted header */
+  --bg-toolbar: #18181b;
 
   /* Hairline Translucent Borders (soft depth, zero glaring outlines) */
   --border-subtle: rgba(255, 255, 255, 0.05);

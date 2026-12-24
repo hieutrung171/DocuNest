@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { X, Plus, FolderPlus, AlertCircle, Save } from 'lucide-react';
 import type { Subject } from '@/types';
 import { subjectsApi } from '@/lib/api';
+import { SUBJECT_PALETTE, getSubjectColor } from '@/lib/subjectColors';
 import { useLanguage } from '@/contexts/LanguageContext';
 
 interface CreateSubjectModalProps {
@@ -14,16 +15,7 @@ interface CreateSubjectModalProps {
   onUpdateSubject?: (updatedSubject: Subject) => void;
 }
 
-const colorPresets = [
-  '#0D9488', // Teal (Primary)
-  '#14B8A6', // Secondary Cyan
-  '#F97316', // Orange CTA
-  '#2563EB', // Blue
-  '#8B5CF6', // Purple
-  '#10B981', // Green
-  '#EC4899', // Pink
-  '#64748B', // Slate
-];
+const colorPresets: readonly string[] = SUBJECT_PALETTE;
 
 export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
   isOpen,
@@ -52,7 +44,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
       setSemester(editingSubject.semester || 'Học kỳ 1 - 2026');
       setCreditHours(editingSubject.creditHours ?? 3);
       setDescription(editingSubject.description || '');
-      setColorHex(editingSubject.colorHex || colorPresets[0]);
+      setColorHex(getSubjectColor(editingSubject));
     } else {
       setTitle('');
       setCode('');
@@ -137,7 +129,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
       aria-modal="true"
       aria-labelledby="subject-modal-title"
     >
-      <div className="dms-modal max-w-md" onClick={(e) => e.stopPropagation()}>
+      <div className="dms-modal max-w-lg" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="dms-modal-header">
           <div className="flex items-center gap-2">
@@ -269,10 +261,10 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="btn btn-primary text-xs cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="btn btn-cta text-xs cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {isSubmitting ? (
-                <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
               ) : isEditing ? (
                 <Save size={15} />
               ) : (

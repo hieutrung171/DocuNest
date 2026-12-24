@@ -6,7 +6,6 @@ import {
   Copy,
   Check,
   RotateCw,
-  Clock,
   Layers,
   FileCheck,
   ChevronDown,
@@ -51,7 +50,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
   if (!summary) {
     return (
       <div className="p-8 text-center flex flex-col items-center justify-center h-full">
-        <div className="w-12 h-12 rounded-2xl bg-primary-subtle text-primary flex items-center justify-center mb-3">
+        <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 flex items-center justify-center mb-3">
           <Sparkles size={24} />
         </div>
         <h4 className="font-semibold text-sm text-text-primary mb-1">{t('documents.noSummaryTitle')}</h4>
@@ -78,12 +77,12 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
       '',
       summary.shortOverview,
       '',
-      '## Các ý chính quan trọng:',
+      `## ${t('documents.keyPoints')}`,
       ...summary.bulletPoints.map((b, i) => `${i + 1}. ${b}`),
       ...(summary.keyConcepts.length > 0
         ? [
             '',
-            '## Thuật toán & Khái niệm cốt lõi:',
+            `## ${t('documents.keyConcepts')}`,
             ...summary.keyConcepts.map(
               (c) => `- **${c.term}**: ${c.definition}${c.details ? `\n  ${c.details}` : ''}`
             ),
@@ -113,7 +112,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
         [term]:
           err instanceof Error
             ? err.message
-            : 'Không thể phân tích chi tiết chủ đề này.',
+            : t('documents.analysisFailed'),
       }));
     } finally {
       setLoadingTerm(null);
@@ -145,9 +144,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
               type="button"
               onClick={handleCopy}
               className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              title="Sao chép toàn bộ tóm tắt"
+              title={t('documents.copySummaryTooltip')}
             >
-              {copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
+              {copied ? <Check size={13} className="text-sky-500" /> : <Copy size={13} />}
               <span>{copied ? t('common.copied') : t('common.copy')}</span>
             </button>
 
@@ -170,7 +169,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
       <div className="flex-1 overflow-y-auto p-5 space-y-6 text-sm">
         {/* 1. Short Overview */}
         <section className="space-y-2.5">
-          <div className="text-text-secondary leading-relaxed bg-primary-subtle/40 p-4 rounded-xl border border-primary-200/60 text-xs sm:text-[13px]">
+          <div className="text-text-secondary leading-relaxed bg-slate-50 dark:bg-zinc-800/50 p-4 rounded-r-xl border-l-4 border-sky-500 text-sm">
             <RichText content={summary.shortOverview} />
           </div>
         </section>
@@ -187,7 +186,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                 key={idx}
                 className="flex items-start gap-3 text-xs sm:text-[13px] text-text-secondary leading-relaxed p-3 rounded-xl bg-canvas/70 border border-border-subtle"
               >
-                <span className="w-5 h-5 rounded-full bg-primary-subtle text-primary text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                <span className="w-5 h-5 rounded-full bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
                   {idx + 1}
                 </span>
                 <RichText content={point} className="flex-1 min-w-0" />
@@ -219,8 +218,8 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                   key={idx}
                   className={`rounded-xl border transition-all overflow-hidden ${
                     isExpanded
-                      ? 'bg-surface border-primary-300 shadow-xs'
-                      : 'bg-canvas border-border-default hover:border-primary-300'
+                      ? 'bg-surface border-sky-300 shadow-xs'
+                      : 'bg-canvas border-border-default hover:border-sky-300'
                   }`}
                 >
                   {/* Clickable Card Header */}
@@ -240,7 +239,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                               e.stopPropagation();
                               onJumpToPage(item.pageReference!);
                             }}
-                            className="text-[10px] font-mono text-primary bg-primary-subtle border border-primary-200 px-1.5 py-0.5 rounded hover:bg-primary hover:text-white transition-colors"
+                            className="text-[10px] font-mono text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-500/10 border border-sky-200 px-1.5 py-0.5 rounded hover:bg-sky-700 hover:text-white transition-colors"
                             title={t('quiz.pageNumber', { page: item.pageReference })}
                           >
                             {t('quiz.pageNumber', { page: item.pageReference })}
@@ -269,7 +268,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
 
                       {/* Live AI deep-dive loading */}
                       {isFetching && (
-                        <div className="flex items-center gap-2 py-2 text-xs text-primary font-medium">
+                        <div className="flex items-center gap-2 py-2 text-xs text-sky-700 dark:text-sky-300 font-medium">
                           <Loader2 size={14} className="animate-spin" />
                           <span>{t('documents.loadingDeepDive')}</span>
                         </div>
@@ -286,7 +285,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                       {/* Live AI deep-dive full Markdown result */}
                       {deepDiveText && (
                         <div className="p-3.5 rounded-lg bg-surface border border-border-default text-xs sm:text-[13px] text-text-secondary leading-relaxed space-y-2">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-primary flex items-center gap-1">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300 flex items-center gap-1">
                             <Sparkles size={11} />
                             <span>{t('documents.deepDiveLabel')}</span>
                           </div>
@@ -299,7 +298,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
                         <button
                           type="button"
                           onClick={() => void fetchDeepDive(item.term)}
-                          className="btn btn-secondary py-1.5 px-3 text-xs inline-flex items-center gap-1.5 text-primary border-primary-200 hover:bg-primary-subtle cursor-pointer"
+                          className="btn btn-secondary py-1.5 px-3 text-xs inline-flex items-center gap-1.5 text-sky-700 dark:text-sky-300 border-sky-200 hover:bg-sky-50 dark:bg-sky-500/10 cursor-pointer"
                         >
                           <Sparkles size={13} />
                           <span>{t('documents.deepDiveLabel')}</span>

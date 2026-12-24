@@ -7,9 +7,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.ai_content import ChatMessage, Flashcard, QuizQuestion, Summary
+from app.models.ai_content import ChatMessage, ChatSession, Flashcard, QuizQuestion, Summary
 from app.models.document import Document
 from app.models.document_share import DocumentShare
+from app.models.mock_exam_attempt import MockExamAttempt
 from app.models.subject import Subject
 from app.models.user import User
 from app.routers.dependencies import get_current_user
@@ -17,6 +18,8 @@ from app.schemas.ai import (
     ChatExchangeResponse,
     ChatMessageResponse,
     ChatRequest,
+    ChatSessionCreate,
+    ChatSessionResponse,
     CreateManualFlashcardRequest,
     ExplainTopicRequest,
     ExplainTopicResponse,
@@ -24,15 +27,20 @@ from app.schemas.ai import (
     GenerateFlashcardsRequest,
     GenerateMockExamRequest,
     GenerateQuizRequest,
+    MockExamAttemptCreate,
+    MockExamAttemptDetailResponse,
+    MockExamAttemptSummaryResponse,
     MockExamQuestionItem,
     MockExamResponse,
     QuizQuestionResponse,
     RateFlashcardRequest,
+    SuggestedSubjectInfo,
     SummaryResponse,
 )
 from app.services.ai_service import (
     explain_topic_in_document,
     generate_flashcards,
+    generate_general_knowledge_answer,
     generate_mock_exam,
     generate_quiz,
     generate_rag_answer,
@@ -87,7 +95,7 @@ def _get_accessible_document(
     if require_learner and share.permission != "learner":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bạn chỉ có quyền xem tài liệu này. Cần quyền 'Học cùng' để tạo Quiz, Flashcard hoặc Hỏi đáp AI.",
+            detail="Bạn chỉ có quyền xem tài liệu này. Cần quyền 'Học cùng' để tạo Tóm tắt, Ghi chú hoặc Hỏi đáp AI.",
         )
     return doc, share.permission
 
@@ -541,6 +549,116 @@ def _resolve_disk_path(storage_path: str | None) -> str | None:
     return str((settings.upload_dir / rel_path).resolve())
 
 
+def _auto_session_title(prompt: str) -> str:
+    cleaned = " ".join((prompt or "").strip().split())
+    if not cleaned:
+        return "Cuộc trò chuyện mới"
+    if len(cleaned) <= 72:
+        return cleaned
+    return cleaned[:70].rstrip() + "…"
+
+
+@router.get("/chat/sessions", response_model=list[ChatSessionResponse])
+def list_chat_sessions(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ChatSession]:
+    stmt = (
+        select(ChatSession)
+        .where(ChatSession.user_id == current_user.id)
+        .order_by(ChatSession.updated_at.desc())
+    )
+    return list(db.scalars(stmt))
+
+
+@router.post(
+    "/chat/sessions",
+    response_model=ChatSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_chat_session(
+    data: ChatSessionCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChatSession:
+    subj_id = data.subject_id if data.subject_id and data.subject_id != "all" else None
+    if subj_id:
+        subj = db.scalar(
+            select(Subject).where(
+                Subject.id == subj_id,
+                Subject.user_id == current_user.id,
+            )
+        )
+        if subj is None:
+            subj_id = None
+
+    title = (data.title or "").strip() or "Cuộc trò chuyện mới"
+    session = ChatSession(
+        user_id=current_user.id,
+        title=title[:255],
+        subject_id=subj_id,
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+@router.get(
+    "/chat/sessions/{session_id}/messages",
+    response_model=list[ChatMessageResponse],
+)
+def list_session_messages(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ChatMessage]:
+    session = db.scalar(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == current_user.id,
+        )
+    )
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy cuộc trò chuyện.",
+        )
+    stmt = (
+        select(ChatMessage)
+        .where(
+            ChatMessage.user_id == current_user.id,
+            ChatMessage.session_id == session.id,
+        )
+        .order_by(ChatMessage.created_at.asc())
+    )
+    return list(db.scalars(stmt))
+
+
+@router.delete(
+    "/chat/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_chat_session(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    session = db.scalar(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == current_user.id,
+        )
+    )
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy cuộc trò chuyện.",
+        )
+    db.delete(session)
+    db.commit()
+
+
 @router.get("/chat/messages", response_model=list[ChatMessageResponse])
 def list_chat_messages(
     document_id: str | None = Query(default=None),
@@ -549,6 +667,10 @@ def list_chat_messages(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ChatMessage]:
+    if document_id and document_id != "all":
+        _get_accessible_document(
+            db, document_id, current_user.id, require_learner=True
+        )
     conv_id = _resolve_chat_conversation_id(
         user_id=current_user.id,
         document_id=document_id,
@@ -562,6 +684,102 @@ def list_chat_messages(
     return list(db.scalars(stmt.order_by(ChatMessage.created_at.asc())))
 
 
+def _find_best_other_subject(
+    db: Session,
+    user_id: str,
+    query: str,
+    exclude_subject_id: str | None,
+) -> SuggestedSubjectInfo | None:
+    """Tier 2 helper: find the strongest matching subject outside the currently selected subject."""
+    if not exclude_subject_id:
+        return None
+
+    other_subjects = list(
+        db.scalars(
+            select(Subject).where(
+                Subject.user_id == user_id,
+                Subject.id != exclude_subject_id,
+            )
+        )
+    )
+    if not other_subjects:
+        return None
+
+    subject_map = {s.id: s for s in other_subjects}
+    other_docs = list(
+        db.scalars(
+            select(Document).where(
+                Document.user_id == user_id,
+                Document.subject_id.in_(list(subject_map.keys())),
+            )
+        )
+    )
+
+    best_score: tuple[float, float] = (0.0, 0.0)
+    best_subject: Subject | None = None
+    for other_doc in other_docs:
+        hits = search_document_pages(
+            query=query,
+            document_id=other_doc.id,
+            document_title=other_doc.title,
+            extracted_text=other_doc.extracted_text,
+            disk_path_str=None,
+            file_type=other_doc.file_type,
+            top_k=1,
+        )
+        if not hits:
+            continue
+        top = hits[0]
+        raw_sc = float(top.get("raw_score", 0.0) or 0.0)
+        sim_sc = float(top.get("similarity_score", 0.0) or 0.0)
+        if raw_sc > 0.0 and (raw_sc, sim_sc) > best_score:
+            best_score = (raw_sc, sim_sc)
+            best_subject = subject_map.get(other_doc.subject_id)
+
+    if best_subject is None:
+        return None
+    return SuggestedSubjectInfo(id=best_subject.id, name=best_subject.title)
+
+
+def _persist_chat_pair(
+    db: Session,
+    user_id: str,
+    session_id: str | None,
+    document_id: str | None,
+    subject_id: str | None,
+    conversation_id: str,
+    user_text: str,
+    assistant_text: str,
+    citations: list[dict],
+) -> tuple[ChatMessage, ChatMessage]:
+    user_msg = ChatMessage(
+        user_id=user_id,
+        session_id=session_id,
+        document_id=document_id,
+        subject_id=subject_id,
+        conversation_id=conversation_id,
+        sender="user",
+        content=user_text,
+        citations=[],
+    )
+    assistant_msg = ChatMessage(
+        user_id=user_id,
+        session_id=session_id,
+        document_id=document_id,
+        subject_id=subject_id,
+        conversation_id=conversation_id,
+        sender="assistant",
+        content=assistant_text,
+        citations=citations,
+    )
+    db.add(user_msg)
+    db.add(assistant_msg)
+    db.commit()
+    db.refresh(user_msg)
+    db.refresh(assistant_msg)
+    return user_msg, assistant_msg
+
+
 @router.post("/chat", response_model=ChatExchangeResponse)
 def rag_chat(
     data: ChatRequest,
@@ -571,9 +789,11 @@ def rag_chat(
     doc: Document | None = None
     doc_id = data.document_id if data.document_id and data.document_id != "all" else None
     subj_id = data.subject_id if data.subject_id and data.subject_id != "all" else None
+    is_en = data.lang == "en"
 
     # Xác định chính xác danh sách tài liệu trong phạm vi hỏi đáp
     scope_docs: list[Document] = []
+    current_subject_name: str | None = None
     if doc_id:
         doc, _ = _get_accessible_document(
             db, doc_id, current_user.id, require_learner=True
@@ -596,8 +816,12 @@ def rag_chat(
                 )
             )
         )
-        subject_name = subject.title if subject else "môn học đã chọn"
-        scope_label = f'môn học "{subject_name}" ({len(scope_docs)} tài liệu)'
+        current_subject_name = (
+            subject.title
+            if subject
+            else ("selected subject" if is_en else "môn học đã chọn")
+        )
+        scope_label = f'môn học "{current_subject_name}" ({len(scope_docs)} tài liệu)'
     else:
         scope_docs = list(
             db.scalars(
@@ -606,45 +830,149 @@ def rag_chat(
         )
         scope_label = f"toàn bộ tài liệu đã tải lên ({len(scope_docs)} tài liệu)"
 
-    conversation_id = _resolve_chat_conversation_id(
-        user_id=current_user.id,
-        document_id=doc.id if doc else None,
-        subject_id=subj_id,
-        conversation_id=data.conversation_id,
+    # Resolve or auto-create ChatSession for multi-session /chat history
+    active_session: ChatSession | None = None
+    if data.session_id:
+        active_session = db.scalar(
+            select(ChatSession).where(
+                ChatSession.id == data.session_id,
+                ChatSession.user_id == current_user.id,
+            )
+        )
+        if active_session is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy cuộc trò chuyện.",
+            )
+        if active_session.title.strip().lower() in (
+            "",
+            "cuộc trò chuyện mới",
+            "new chat",
+        ):
+            active_session.title = _auto_session_title(data.query)
+        active_session.subject_id = subj_id
+        active_session.updated_at = datetime.now(timezone.utc)
+        db.add(active_session)
+        db.commit()
+        db.refresh(active_session)
+    elif doc is None:
+        active_session = ChatSession(
+            user_id=current_user.id,
+            title=_auto_session_title(data.query),
+            subject_id=subj_id,
+        )
+        db.add(active_session)
+        db.commit()
+        db.refresh(active_session)
+
+    active_session_id = active_session.id if active_session else None
+
+    conversation_id = (
+        f"session:{active_session_id}"
+        if active_session_id
+        else _resolve_chat_conversation_id(
+            user_id=current_user.id,
+            document_id=doc.id if doc else None,
+            subject_id=subj_id,
+            conversation_id=data.conversation_id,
+        )
     )
 
-    # Nếu phạm vi được chọn chưa có tài liệu nào -> thông báo ngay
-    if not scope_docs:
-        answer = (
-            f"Trong phạm vi **{scope_label}** hiện chưa có tài liệu nào được tải lên. "
-            "Hãy tải lên ít nhất một tài liệu để bắt đầu hỏi đáp RAG."
+    # Lấy lịch sử chat gần nhất của đúng phạm vi (conversation_id)
+    recent_msgs = list(
+        db.scalars(
+            select(ChatMessage)
+            .where(
+                ChatMessage.user_id == current_user.id,
+                ChatMessage.conversation_id == conversation_id,
+            )
+            .order_by(ChatMessage.created_at.asc())
         )
-        user_msg = ChatMessage(
+    )
+    history = [{"sender": m.sender, "content": m.content} for m in recent_msgs[-6:]]
+
+    # TIER 3 (Explicit General Knowledge Fallback)
+    if data.allow_general_knowledge:
+        general_answer = generate_general_knowledge_answer(
+            question=data.query.strip(),
+            history=history,
+            preferences=current_user.preferences,
+            lang_override=data.lang,
+        )
+        user_msg, assistant_msg = _persist_chat_pair(
+            db=db,
             user_id=current_user.id,
-            document_id=None,
+            session_id=active_session_id,
+            document_id=doc.id if doc else None,
             subject_id=subj_id,
             conversation_id=conversation_id,
-            sender="user",
-            content=data.query.strip(),
+            user_text=data.query.strip(),
+            assistant_text=general_answer,
             citations=[],
         )
-        assistant_msg = ChatMessage(
-            user_id=current_user.id,
-            document_id=None,
-            subject_id=subj_id,
-            conversation_id=conversation_id,
-            sender="assistant",
-            content=answer,
-            citations=[],
-        )
-        db.add(user_msg)
-        db.add(assistant_msg)
-        db.commit()
-        db.refresh(user_msg)
-        db.refresh(assistant_msg)
         return ChatExchangeResponse(
             user_message=user_msg,
             assistant_message=assistant_msg,
+            session=active_session,
+            status="general_knowledge",
+            suggested_subject=None,
+            is_general_knowledge=True,
+        )
+
+    # Nếu phạm vi được chọn chưa có tài liệu nào -> kiểm tra Tier 2 (môn khác) hoặc Tier 3 (từ chối)
+    if not scope_docs:
+        suggested = _find_best_other_subject(db, current_user.id, data.query, subj_id)
+        if suggested and current_subject_name:
+            answer = (
+                f"Course materials in **{current_subject_name}** do not cover this topic, "
+                f"but it appears in **{suggested.name}**."
+                if is_en
+                else f"Tài liệu môn **{current_subject_name}** không có nội dung này, "
+                f"nhưng có trong môn **{suggested.name}**."
+            )
+            user_msg, assistant_msg = _persist_chat_pair(
+                db=db,
+                user_id=current_user.id,
+                session_id=active_session_id,
+                document_id=None,
+                subject_id=subj_id,
+                conversation_id=conversation_id,
+                user_text=data.query.strip(),
+                assistant_text=answer,
+                citations=[],
+            )
+            return ChatExchangeResponse(
+                user_message=user_msg,
+                assistant_message=assistant_msg,
+                session=active_session,
+                status="other_subject_match",
+                suggested_subject=suggested,
+                is_general_knowledge=False,
+            )
+
+        refusal = (
+            f"No materials are available in **{current_subject_name or 'your subjects'}** to answer this question."
+            if is_en
+            else f"Trong **{current_subject_name or 'các môn học'}** chưa có tài liệu nào để trả lời câu hỏi này."
+        )
+        user_msg, assistant_msg = _persist_chat_pair(
+            db=db,
+            user_id=current_user.id,
+            session_id=active_session_id,
+            document_id=None,
+            subject_id=subj_id,
+            conversation_id=conversation_id,
+            user_text=data.query.strip(),
+            assistant_text=refusal,
+            citations=[],
+        )
+        return ChatExchangeResponse(
+            user_message=user_msg,
+            assistant_message=assistant_msg,
+            session=active_session,
+            status="not_found",
+            suggested_subject=None,
+            is_general_knowledge=False,
         )
 
     # 1. Tìm kiếm chính xác theo từng trang trong phạm vi tài liệu đã chọn
@@ -705,19 +1033,6 @@ def rag_chat(
                 pdf_attachment = extract_pdf_pages_bytes(target_disk_path, attached_pages)
                 if not pdf_attachment:
                     attached_pages = []
-
-    # Lấy lịch sử chat gần nhất của đúng phạm vi (conversation_id) để hỗ trợ hỏi nối tiếp
-    recent_msgs = list(
-        db.scalars(
-            select(ChatMessage)
-            .where(
-                ChatMessage.user_id == current_user.id,
-                ChatMessage.conversation_id == conversation_id,
-            )
-            .order_by(ChatMessage.created_at.asc())
-        )
-    )
-    history = [{"sender": m.sender, "content": m.content} for m in recent_msgs[-6:]]
 
     # Kiểm tra xem câu hỏi có phải dạng hỏi tổng quan / mở rộng / nối tiếp xung quanh tài liệu không
     q_lower = data.query.strip().lower()
@@ -796,72 +1111,65 @@ def rag_chat(
                 chunks = followup_hits[:max_total_chunks]
 
     # Nếu không tìm thấy bất kỳ trang nào khớp từ khóa, KHÔNG phải câu hỏi tổng quan/học tập & KHÔNG phải câu nối tiếp
-    # -> Trả lời NGAY lập tức rằng tài liệu/môn học đang chọn không có nội dung này
+    # -> Tier 2 (gợi ý môn học khác nếu có khớp mạnh) hoặc Tier 3 (từ chối ngắn gọn, KHÔNG gọi LLM)
     if not chunks and not is_overview_or_study_query and not is_conversational_followup:
-        suggested_titles: list[str] = []
-        scope_ids = {d.id for d in scope_docs}
-        other_docs = list(
-            db.scalars(
-                select(Document).where(Document.user_id == current_user.id)
+        suggested = _find_best_other_subject(db, current_user.id, data.query, subj_id)
+        if suggested and current_subject_name:
+            answer = (
+                f"Course materials in **{current_subject_name}** do not cover this topic, "
+                f"but it appears in **{suggested.name}**."
+                if is_en
+                else f"Tài liệu môn **{current_subject_name}** không có nội dung này, "
+                f"nhưng có trong môn **{suggested.name}**."
             )
+            user_msg, assistant_msg = _persist_chat_pair(
+                db=db,
+                user_id=current_user.id,
+                session_id=active_session_id,
+                document_id=doc.id if doc else None,
+                subject_id=subj_id,
+                conversation_id=conversation_id,
+                user_text=data.query.strip(),
+                assistant_text=answer,
+                citations=[],
+            )
+            return ChatExchangeResponse(
+                user_message=user_msg,
+                assistant_message=assistant_msg,
+                session=active_session,
+                status="other_subject_match",
+                suggested_subject=suggested,
+                is_general_knowledge=False,
+            )
+
+        scope_short = (
+            f"**{current_subject_name}**"
+            if current_subject_name
+            else ("your uploaded materials" if is_en else "tài liệu đã tải lên")
         )
-        for other in other_docs:
-            if other.id in scope_ids:
-                continue
-            # Chỉ tìm nhanh trên extracted_text trong RAM (không mở PDF bằng pypdf) để gợi ý tức thì
-            other_hits = search_document_pages(
-                query=data.query,
-                document_id=other.id,
-                document_title=other.title,
-                extracted_text=other.extracted_text,
-                disk_path_str=None,
-                file_type=other.file_type,
-                top_k=1,
-            )
-            if other_hits:
-                suggested_titles.append(other.title)
-                if len(suggested_titles) >= 2:
-                    break
-
-        if suggested_titles:
-            joined = ", ".join(f"**{t}**" for t in suggested_titles)
-            answer = (
-                f"Trong phạm vi **{scope_label}** hiện **không có nội dung** liên quan đến câu hỏi của bạn.\n\n"
-                f"Gợi ý: Nội dung này có xuất hiện trong tài liệu {joined}. "
-                "Bạn hãy chuyển sang chọn tài liệu đó hoặc chọn **Tất cả tài liệu** để hỏi đáp nhé."
-            )
-        else:
-            answer = (
-                f"Trong phạm vi **{scope_label}** hiện **không có nội dung** liên quan đến câu hỏi của bạn.\n\n"
-                "Bạn có thể chuyển sang chọn **Tất cả tài liệu** hoặc tải lên tài liệu chứa nội dung này để hỏi tiếp."
-            )
-
-        user_msg = ChatMessage(
+        answer = (
+            f"No relevant content was found in {scope_short}."
+            if is_en
+            else f"Không tìm thấy nội dung liên quan trong tài liệu {scope_short}."
+        )
+        user_msg, assistant_msg = _persist_chat_pair(
+            db=db,
             user_id=current_user.id,
+            session_id=active_session_id,
             document_id=doc.id if doc else None,
             subject_id=subj_id,
             conversation_id=conversation_id,
-            sender="user",
-            content=data.query.strip(),
+            user_text=data.query.strip(),
+            assistant_text=answer,
             citations=[],
         )
-        assistant_msg = ChatMessage(
-            user_id=current_user.id,
-            document_id=doc.id if doc else None,
-            subject_id=subj_id,
-            conversation_id=conversation_id,
-            sender="assistant",
-            content=answer,
-            citations=[],
-        )
-        db.add(user_msg)
-        db.add(assistant_msg)
-        db.commit()
-        db.refresh(user_msg)
-        db.refresh(assistant_msg)
         return ChatExchangeResponse(
             user_message=user_msg,
             assistant_message=assistant_msg,
+            session=active_session,
+            status="not_found",
+            suggested_subject=None,
+            is_general_knowledge=False,
         )
 
     # Với câu hỏi tổng quan chưa khớp từ khóa cụ thể -> lấy các trang mở đầu để AI tóm lược phạm vi đang chọn
@@ -892,8 +1200,27 @@ def rag_chat(
         attached_pages=attached_pages,
     )
 
-    # Nếu AI xác nhận không có thông tin trong phạm vi -> không gắn citation giả
-    is_not_found = "hiện không có thông tin" in answer.lower()
+    # Nếu AI xác nhận không có thông tin trong phạm vi -> kiểm tra Tier 2 hoặc trả về not_found không có citation giả
+    is_not_found = (
+        "hiện không có thông tin" in answer.lower()
+        or "do not cover this topic" in answer.lower()
+        or "no relevant content" in answer.lower()
+    )
+    response_status: str = "grounded"
+    suggested_subject: SuggestedSubjectInfo | None = None
+    if is_not_found:
+        suggested_subject = _find_best_other_subject(db, current_user.id, data.query, subj_id)
+        if suggested_subject and current_subject_name:
+            response_status = "other_subject_match"
+            answer = (
+                f"Course materials in **{current_subject_name}** do not cover this topic, "
+                f"but it appears in **{suggested_subject.name}**."
+                if is_en
+                else f"Tài liệu môn **{current_subject_name}** không có nội dung này, "
+                f"nhưng có trong môn **{suggested_subject.name}**."
+            )
+        else:
+            response_status = "not_found"
 
     # Khử trùng lặp dẫn chứng theo (document_id, page_number)
     citations: list[dict] = []
@@ -920,33 +1247,25 @@ def rag_chat(
             )
 
     # 4. Lưu cả câu hỏi lẫn câu trả lời vào PostgreSQL
-    user_msg = ChatMessage(
+    user_msg, assistant_msg = _persist_chat_pair(
+        db=db,
         user_id=current_user.id,
+        session_id=active_session_id,
         document_id=doc.id if doc else None,
         subject_id=subj_id,
         conversation_id=conversation_id,
-        sender="user",
-        content=data.query.strip(),
-        citations=[],
-    )
-    assistant_msg = ChatMessage(
-        user_id=current_user.id,
-        document_id=doc.id if doc else None,
-        subject_id=subj_id,
-        conversation_id=conversation_id,
-        sender="assistant",
-        content=answer,
+        user_text=data.query.strip(),
+        assistant_text=answer,
         citations=citations,
     )
-    db.add(user_msg)
-    db.add(assistant_msg)
-    db.commit()
-    db.refresh(user_msg)
-    db.refresh(assistant_msg)
 
     return ChatExchangeResponse(
         user_message=user_msg,
         assistant_message=assistant_msg,
+        session=active_session,
+        status=response_status,  # type: ignore[arg-type]
+        suggested_subject=suggested_subject,
+        is_general_knowledge=False,
     )
 
 
@@ -1060,3 +1379,144 @@ def create_mock_exam(
         hard_count=actual_hard,
         questions=question_items,
     )
+
+
+@router.post(
+    "/mock-exam/attempts",
+    response_model=MockExamAttemptSummaryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def save_mock_exam_attempt(
+    data: MockExamAttemptCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MockExamAttempt:
+    resolved_subject_id: str | None = None
+    resolved_subject_name = data.subject_name.strip()
+
+    if data.subject_id:
+        subject = db.scalar(
+            select(Subject).where(
+                Subject.id == data.subject_id,
+                Subject.user_id == current_user.id,
+            )
+        )
+        if subject is not None:
+            resolved_subject_id = subject.id
+            if not resolved_subject_name:
+                resolved_subject_name = subject.title
+
+    total_questions = len(data.questions)
+    correct_count = 0
+    easy_count = 0
+    medium_count = 0
+    hard_count = 0
+
+    for q in data.questions:
+        if q.difficulty == "easy":
+            easy_count += 1
+        elif q.difficulty == "hard":
+            hard_count += 1
+        else:
+            medium_count += 1
+
+        chosen_id = data.user_answers.get(q.id)
+        if chosen_id:
+            correct_opt = next(
+                (
+                    opt
+                    for opt in q.options
+                    if isinstance(opt, dict) and bool(opt.get("isCorrect"))
+                ),
+                None,
+            )
+            if correct_opt and str(correct_opt.get("id")) == str(chosen_id):
+                correct_count += 1
+
+    score = round((correct_count / total_questions) * 10, 1) if total_questions > 0 else 0.0
+
+    attempt = MockExamAttempt(
+        user_id=current_user.id,
+        subject_id=resolved_subject_id,
+        subject_name=resolved_subject_name or "Mock Exam",
+        score=score,
+        correct_count=correct_count,
+        total_questions=total_questions,
+        duration_minutes=data.duration_minutes,
+        is_retry=data.is_retry,
+        difficulty_breakdown={
+            "easy": easy_count,
+            "medium": medium_count,
+            "hard": hard_count,
+        },
+        time_spent_seconds=max(0, data.time_spent_seconds),
+        questions=[q.model_dump() for q in data.questions],
+        user_answers=dict(data.user_answers),
+    )
+    db.add(attempt)
+    db.commit()
+    db.refresh(attempt)
+    return attempt
+
+
+@router.get(
+    "/mock-exam/attempts",
+    response_model=list[MockExamAttemptSummaryResponse],
+)
+def list_mock_exam_attempts(
+    subject_id: str | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[MockExamAttempt]:
+    stmt = select(MockExamAttempt).where(MockExamAttempt.user_id == current_user.id)
+    if subject_id and subject_id != "all":
+        stmt = stmt.where(MockExamAttempt.subject_id == subject_id)
+    stmt = stmt.order_by(MockExamAttempt.created_at.desc())
+    return list(db.scalars(stmt))
+
+
+@router.get(
+    "/mock-exam/attempts/{attempt_id}",
+    response_model=MockExamAttemptDetailResponse,
+)
+def get_mock_exam_attempt(
+    attempt_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MockExamAttempt:
+    attempt = db.scalar(
+        select(MockExamAttempt).where(
+            MockExamAttempt.id == attempt_id,
+            MockExamAttempt.user_id == current_user.id,
+        )
+    )
+    if attempt is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy lịch sử bài thi.",
+        )
+    return attempt
+
+
+@router.delete(
+    "/mock-exam/attempts/{attempt_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_mock_exam_attempt(
+    attempt_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    attempt = db.scalar(
+        select(MockExamAttempt).where(
+            MockExamAttempt.id == attempt_id,
+            MockExamAttempt.user_id == current_user.id,
+        )
+    )
+    if attempt is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy lịch sử bài thi.",
+        )
+    db.delete(attempt)
+    db.commit()
