@@ -17,7 +17,6 @@ import {
   Menu,
   X,
   Shield,
-  ArrowLeft,
 } from 'lucide-react';
 import { DocuNestLogo } from '@/components/common/DocuNestLogo';
 import { LanguageToggle } from '@/components/common/LanguageToggle';
@@ -150,21 +149,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </nav>
         </div>
 
-        {/* Admin Footer + Back to Study Space Switcher */}
-        <div className="p-3 border-t border-slate-200/70 dark:border-white/[0.06] space-y-2.5 shrink-0">
-          <Link
-            href="/dashboard"
-            onClick={() => setIsMobileOpen(false)}
-            title={t('admin.backToStudySpace')}
-            className={`w-full h-9 rounded-xl bg-slate-100/80 hover:bg-slate-200/70 dark:bg-zinc-800/70 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center transition-colors ${
-              isCollapsed ? 'justify-center px-0' : 'justify-center gap-2 px-3'
-            }`}
-          >
-            <ArrowLeft size={14} className="shrink-0" />
-            {!isCollapsed && <span className="truncate">{t('admin.backToStudySpace')}</span>}
-          </Link>
-
-          {!isCollapsed && user && (
+        {/* Minimal Admin Footer */}
+        {!isCollapsed && user && (
+          <div className="p-3 border-t border-slate-200/70 dark:border-white/[0.06]">
             <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-slate-50/90 dark:bg-zinc-800/60 border border-slate-200/70 dark:border-white/[0.06]">
               <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300 flex items-center justify-center shrink-0">
                 <Shield size={15} />
@@ -178,8 +165,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </div>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </aside>
 
       {/* Main Admin Workspace */}
@@ -271,17 +258,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                         {user.email}
                       </div>
                     </div>
-
-                    <Link
-                      href="/dashboard"
-                      onClick={() => setIsDropdownOpen(false)}
-                      className="w-full text-left px-3 py-2 rounded-lg text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-2 cursor-pointer transition-colors"
-                    >
-                      <ArrowLeft size={14} />
-                      <span>{t('admin.backToStudySpace')}</span>
-                    </Link>
-
-                    <div className="my-1 h-px bg-slate-100 dark:bg-white/[0.06]" />
 
                     <button
                       type="button"

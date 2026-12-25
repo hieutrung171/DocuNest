@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Search,
   Lock,
@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   User as UserIcon,
   X,
-  MoreHorizontal,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/modals/ConfirmModal';
 import { useAuth } from '@/context/AuthContext';
@@ -18,9 +17,10 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { adminApi, resolveMediaUrl } from '@/lib/api';
 import type { AdminUserItem, UserRole } from '@/types';
 
-type PendingAction =
-  | { type: 'status'; user: AdminUserItem; nextActive: boolean }
-  | { type: 'role'; user: AdminUserItem; nextRole: UserRole };
+interface PendingStatusAction {
+  user: AdminUserItem;
+  nextActive: boolean;
+}
 
 const PASTEL_AVATAR_STYLES = [
   'bg-sky-100 text-sky-700 border-sky-200/70 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/25',
@@ -60,31 +60,8 @@ export default function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'locked'>('all');
 
-  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingStatusAction | null>(null);
   const [isMutating, setIsMutating] = useState(false);
-  const [openMenuUserId, setOpenMenuUserId] = useState<string | null>(null);
-  const menuContainerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!openMenuUserId) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      if (
-        menuContainerRef.current &&
-        !menuContainerRef.current.contains(e.target as Node)
-      ) {
-        setOpenMenuUserId(null);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenuUserId(null);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [openMenuUserId]);
 
   const fetchUsers = useCallback(async () => {
     setIsLoading(true);
@@ -116,21 +93,12 @@ export default function AdminUsersPage() {
     if (!pendingAction) return;
     try {
       setIsMutating(true);
-      if (pendingAction.type === 'status') {
-        const updated = await adminApi.updateUserStatus(
-          pendingAction.user.id,
-          pendingAction.nextActive
-        );
-        setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-        showToast(t('admin.toastStatusUpdated'), 'success');
-      } else {
-        const updated = await adminApi.updateUserRole(
-          pendingAction.user.id,
-          pendingAction.nextRole
-        );
-        setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-        showToast(t('admin.toastRoleUpdated'), 'success');
-      }
+      const updated = await adminApi.updateUserStatus(
+        pendingAction.user.id,
+        pendingAction.nextActive
+      );
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      showToast(t('admin.toastStatusUpdated'), 'success');
       setPendingAction(null);
     } catch (err: unknown) {
       showToast(
@@ -143,37 +111,24 @@ export default function AdminUsersPage() {
   };
 
   const confirmCopy = (() => {
-    if (!pendingAction) return { title: '', desc: '', label: '', variant: 'primary' as const };
+    if (!pendingAction) {
+      return { title: '', desc: '', label: '', variant: 'primary' as const };
+    }
     const vars = {
       name: pendingAction.user.name,
       email: pendingAction.user.email,
     };
-    if (pendingAction.type === 'status') {
-      return pendingAction.nextActive
-        ? {
-            title: t('admin.confirmUnlockTitle'),
-            desc: t('admin.confirmUnlockDesc', vars),
-            label: t('admin.actionUnlock'),
-            variant: 'primary' as const,
-          }
-        : {
-            title: t('admin.confirmLockTitle'),
-            desc: t('admin.confirmLockDesc', vars),
-            label: t('admin.actionLockAccount'),
-            variant: 'danger' as const,
-          };
-    }
-    return pendingAction.nextRole === 'admin'
+    return pendingAction.nextActive
       ? {
-          title: t('admin.confirmPromoteTitle'),
-          desc: t('admin.confirmPromoteDesc', vars),
-          label: t('admin.actionMakeAdmin'),
+          title: t('admin.confirmUnlockTitle'),
+          desc: t('admin.confirmUnlockDesc', vars),
+          label: t('admin.actionUnlock'),
           variant: 'primary' as const,
         }
       : {
-          title: t('admin.confirmDemoteTitle'),
-          desc: t('admin.confirmDemoteDesc', vars),
-          label: t('admin.actionMakeUser'),
+          title: t('admin.confirmLockTitle'),
+          desc: t('admin.confirmLockDesc', vars),
+          label: t('admin.actionLockAccount'),
           variant: 'danger' as const,
         };
   })();
@@ -241,8 +196,8 @@ export default function AdminUsersPage() {
       </div>
 
       {/* Users Table Card */}
-      <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm overflow-visible">
-        <div className="overflow-x-auto overflow-y-visible">
+      <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/70 dark:border-white/[0.06] shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-100 dark:border-white/[0.06] bg-slate-50/70 dark:bg-zinc-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
@@ -280,7 +235,7 @@ export default function AdminUsersPage() {
                       <div className="h-4 w-20 bg-slate-100 dark:bg-zinc-800 rounded" />
                     </td>
                     <td className="py-3.5 px-6 text-right">
-                      <div className="h-7 w-28 bg-slate-100 dark:bg-zinc-800 rounded-lg ml-auto" />
+                      <div className="h-7 w-20 bg-slate-100 dark:bg-zinc-800 rounded-lg ml-auto" />
                     </td>
                   </tr>
                 ))
@@ -294,12 +249,10 @@ export default function AdminUsersPage() {
                   </td>
                 </tr>
               ) : (
-                users.map((item, idx) => {
+                users.map((item) => {
                   const isSelf = item.id === currentAdmin?.id;
                   const isRootAdmin = Boolean(item.is_root_admin);
-                  const isProtected = isSelf || isRootAdmin;
-                  const isMenuOpen = openMenuUserId === item.id;
-                  const openUpward = users.length > 2 && idx >= users.length - 2;
+                  const isProtected = isSelf || isRootAdmin || item.role === 'admin';
                   const avatarTone = getPastelAvatarClass(item.email || item.id);
 
                   return (
@@ -401,93 +354,40 @@ export default function AdminUsersPage() {
                       </td>
 
                       <td className="py-3.5 px-6 text-right">
-                        <div
-                          ref={isMenuOpen ? menuContainerRef : undefined}
-                          className="relative inline-flex justify-end"
+                        <button
+                          type="button"
+                          disabled={isProtected}
+                          title={
+                            isProtected
+                              ? t('admin.protectedAccountHint')
+                              : item.is_active
+                                ? t('admin.actionLockAccount')
+                                : t('admin.actionUnlock')
+                          }
+                          onClick={() =>
+                            setPendingAction({
+                              user: item,
+                              nextActive: !item.is_active,
+                            })
+                          }
+                          className={`h-8 px-3 rounded-lg text-xs font-medium border inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                            item.is_active
+                              ? 'border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-zinc-900 text-slate-600 dark:text-zinc-300 hover:border-rose-300 dark:hover:border-rose-500/40 hover:bg-rose-50/70 dark:hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 disabled:hover:border-slate-200/80 disabled:hover:bg-white disabled:hover:text-slate-600'
+                              : 'border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 hover:bg-emerald-100/80 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                          }`}
                         >
-                          <button
-                            type="button"
-                            disabled={isProtected}
-                            onClick={() =>
-                              setOpenMenuUserId((prev) =>
-                                prev === item.id ? null : item.id
-                              )
-                            }
-                            title={
-                              isProtected
-                                ? t('admin.protectedAccountHint')
-                                : t('admin.colActions')
-                            }
-                            aria-label={t('admin.colActions')}
-                            aria-expanded={isMenuOpen}
-                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                          >
-                            <MoreHorizontal size={16} />
-                          </button>
-
-                          {isMenuOpen && !isProtected && (
-                            <div
-                              className={`absolute right-0 ${
-                                openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-                              } w-48 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/[0.08] shadow-xl p-1.5 z-40 text-left`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuUserId(null);
-                                  setPendingAction({
-                                    type: 'role',
-                                    user: item,
-                                    nextRole:
-                                      item.role === 'admin' ? 'user' : 'admin',
-                                  });
-                                }}
-                                className="w-full px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center gap-2 transition-colors cursor-pointer"
-                              >
-                                <Shield
-                                  size={14}
-                                  className="text-indigo-500 dark:text-indigo-400 shrink-0"
-                                />
-                                <span>
-                                  {item.role === 'admin'
-                                    ? t('admin.actionMakeUser')
-                                    : t('admin.actionMakeAdmin')}
-                                </span>
-                              </button>
-
-                              <div className="my-1 h-px bg-slate-100 dark:bg-white/[0.06]" />
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuUserId(null);
-                                  setPendingAction({
-                                    type: 'status',
-                                    user: item,
-                                    nextActive: !item.is_active,
-                                  });
-                                }}
-                                className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-                                  item.is_active
-                                    ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10'
-                                    : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'
-                                }`}
-                              >
-                                {item.is_active ? (
-                                  <>
-                                    <Lock size={14} className="shrink-0" />
-                                    <span>{t('admin.actionLockAccount')}</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Unlock size={14} className="shrink-0" />
-                                    <span>{t('admin.actionUnlock')}</span>
-                                  </>
-                                )}
-                              </button>
-                            </div>
+                          {item.is_active ? (
+                            <>
+                              <Lock size={12} />
+                              <span>{t('admin.actionLock')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Unlock size={12} />
+                              <span>{t('admin.actionUnlock')}</span>
+                            </>
                           )}
-                        </div>
+                        </button>
                       </td>
                     </tr>
                   );

@@ -20,17 +20,26 @@ export interface Citation {
   /** Định danh trích dẫn */
   id: string;
 
+  /** Loại nguồn: tài liệu tải lên hoặc nguồn web xác thực từ tìm kiếm */
+  sourceType?: 'document' | 'web';
+
   /** ID tài liệu gốc được trích xuất */
   documentId: string;
 
-  /** Tiêu đề tài liệu */
+  /** Tiêu đề tài liệu hoặc tiêu đề trang web */
   documentTitle: string;
 
   /** Trang cụ thể trong tài liệu (nếu có) */
   pageNumber?: number;
 
+  /** URL xác thực (chỉ có với nguồn web từ search grounding) */
+  url?: string;
+
+  /** Tên miền của nguồn web xác thực */
+  domain?: string;
+
   /** Đoạn trích dẫn nguyên văn dùng làm căn cứ trả lời */
-  snippet: string;
+  snippet?: string;
 
   /** Điểm tương đồng ngữ nghĩa (Cosine Similarity score, từ 0.0 đến 1.0) */
   similarityScore?: number;

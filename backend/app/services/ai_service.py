@@ -404,9 +404,9 @@ def generate_rag_answer(
     context_lines: list[str] = []
     for i, c in enumerate(context_chunks):
         page_num = c.get("page_number")
-        page_tag = f" (Trang {page_num})" if page_num else ""
+        page_val = str(page_num) if page_num is not None else "?"
         context_lines.append(
-            f"[Nguồn {i + 1} - {c.get('document_title', 'Tài liệu')}{page_tag}]:\n{c.get('snippet', '')}"
+            f"[Source #{i + 1} | Doc: {c.get('document_title', 'Tài liệu')} | Page: {page_val}]\n{c.get('snippet', '')}"
         )
     context_block = "\n\n".join(context_lines)
     history_block = "\n".join(
@@ -426,8 +426,14 @@ def generate_rag_answer(
     prompt = f"""Bạn là gia sư & trợ lý học tập RAG thông minh của DocuNest, đồng hành cùng sinh viên học tập xung quanh phạm vi: **{scope_label}**.
 Hãy trả lời câu hỏi của sinh viên một cách rõ ràng, tự nhiên, dễ hiểu (ưu tiên ngôn ngữ khớp với câu hỏi hiện tại của sinh viên; mặc định dùng {lang}).
 
-QUY TẮC:
-1. **Lấy tài liệu làm trọng tâm:** Ưu tiên dùng đúng định nghĩa, ký hiệu, quy ước và kiến thức trong ngữ cảnh tài liệu bên dưới (và ảnh trang đính kèm nếu có). Khi dẫn ý trực tiếp từ trang nào, ghi gọn *(Trang X)*.
+QUY TẮC TRÍCH DẪN & CHÍNH XÁC:
+1. **Lấy tài liệu làm trọng tâm & trích dẫn chính xác nguồn đã dùng:**
+   - Ưu tiên dùng đúng định nghĩa, ký hiệu, quy ước và kiến thức trong các đoạn `[Source #N | Doc: ... | Page: ...]` bên dưới (và ảnh trang đính kèm nếu có).
+   - Với mỗi ý lấy từ tài liệu, đặt ngay sau ý đó thẻ [[S<N>|<bằng chứng>]]. Thay <N> bằng số Source, KHÔNG phải số Page. Thay <bằng chứng> bằng một đoạn liên tục nguyên văn 5–30 từ trong chính Source đó, giữ nguyên ngôn ngữ và dấu, không dùng dấu ba chấm. Thẻ chỉ dành cho hệ thống. Không dùng [1], không tự liệt kê nguồn.
+   - Trước khi gắn thẻ, kiểm tra đoạn trích có trực tiếp chứng minh ý vừa viết không. Ưu tiên đúng cụm từ người hỏi, đúng loại sơ đồ, đối tượng và tình huống. Chọn một nguồn rõ nhất cho mỗi ý. Chỉ thêm trang khác khi chứng minh ý riêng. Loại mục lục, tiêu đề đơn lẻ, trang chỉ nhắc tên và ví dụ khác tình huống.
+   - Ví dụ UML: nếu hỏi “biểu đồ tuần tự”, ưu tiên trang giải thích chính xác cụm đó. Chỉ dùng “biểu đồ trình tự” khi tài liệu xác nhận cùng khái niệm (Sequence Diagram, đường sống và thông điệp theo thời gian). Nếu hỏi bài Rút tiền, trang chỉ định nghĩa chung không chứng minh luồng Rút tiền.
+   - Với câu hỏi tiếp nối, dùng lịch sử để hiểu chủ đề, kiểm tra lại nguồn trong lượt hiện tại. Không gắn thẻ cho ví dụ tự tạo, suy luận, lời mời hỏi tiếp hay kiến thức ngoài tài liệu. Nếu thiếu bằng chứng, nói rõ phần nào chưa tìm thấy. Chỉ khi hình trên trang PDF đính kèm trực tiếp chứng minh ý mà văn bản không thể hiện, dùng [[S<N>|@visual]] cho đúng Source của trang ảnh đó.
+   - KHÔNG tự bịa số trang, tên tài liệu hay đường dẫn ngoài danh sách nguồn cung cấp.
 2. **Hỗ trợ tối đa các câu hỏi tương tác & mở rộng xung quanh tài liệu** (KHÔNG từ chối máy móc):
    - **Giải bài tập / mô phỏng thuật toán:** Liệt kê dữ kiện, nêu quy ước, mô phỏng từng bước bằng bảng Markdown rồi kết luận rõ ràng.
    - **Hỏi nối tiếp từ lịch sử hội thoại** (vd: *"giải thích dễ hiểu hơn"*, *"cho ví dụ khác"*, *"tại sao lại thế?"*, *"viết code Python / mã giả"*): Hãy bám sát mạch trò chuyện trước đó và chủ đề của tài liệu để giải đáp trọn vẹn.
@@ -462,13 +468,61 @@ QUY TẮC:
         ) from exc
 
 
+def _extract_verified_web_sources(response: Any) -> list[dict[str, str]]:
+    """Chỉ trích xuất các nguồn web (title + url + domain) do Gemini Google Search Grounding trả về."""
+    from urllib.parse import urlparse
+
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        return []
+
+    grounding_meta = getattr(candidates[0], "grounding_metadata", None)
+    if not grounding_meta:
+        return []
+
+    raw_chunks = getattr(grounding_meta, "grounding_chunks", None) or []
+    verified: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+
+    for chunk in raw_chunks:
+        web = getattr(chunk, "web", None)
+        if not web:
+            continue
+        url = str(getattr(web, "uri", None) or "").strip()
+        if not url or not (url.startswith("http://") or url.startswith("https://")):
+            continue
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+
+        parsed = urlparse(url)
+        domain = (parsed.netloc or "").replace("www.", "").strip()
+        title = str(getattr(web, "title", None) or domain or "Web source").strip()
+        verified.append(
+            {
+                "title": title[:160],
+                "url": url,
+                "domain": domain[:120],
+            }
+        )
+        if len(verified) >= 5:
+            break
+
+    return verified
+
+
 def generate_general_knowledge_answer(
     question: str,
     history: list[dict[str, str]],
     preferences: dict[str, Any] | None = None,
     lang_override: str | None = None,
-) -> str:
-    """Trả lời câu hỏi bằng kiến thức chung khi người dùng chủ động yêu cầu (không bịa trích dẫn tài liệu)."""
+) -> tuple[str, list[dict[str, str]]]:
+    """
+    Trả lời câu hỏi ngoài tài liệu (Tier 3) có bật Google Search Grounding để lấy nguồn web thật.
+    Trả về (answer_text, verified_web_sources). TUYỆT ĐỐI không tự bịa URL hoặc nguồn tài liệu.
+    """
+    from google.genai import types
+
     if lang_override == "en":
         lang = "English"
     elif lang_override == "vi":
@@ -481,12 +535,13 @@ def generate_general_knowledge_answer(
         for h in history[-4:]
     )
 
-    prompt = f"""Bạn là trợ lý học tập học thuật của DocuNest. Sinh viên đã chủ động chọn trả lời bằng **kiến thức chung ngoài tài liệu môn học**.
+    prompt = f"""Bạn là trợ lý học tập học thuật của DocuNest. Sinh viên đã chủ động chọn trả lời bằng **kiến thức ngoài tài liệu môn học**.
 Hãy trả lời câu hỏi một cách rõ ràng, chính xác, dễ hiểu bằng ngôn ngữ khớp với câu hỏi (mặc định {lang}).
 
-QUY TẮC:
-1. KHÔNG bịa đặt tên tài liệu, tên slide hay số trang trích dẫn (vì đây là câu trả lời từ kiến thức chung).
-2. Đi thẳng vào nội dung chính, trình bày gọn gàng bằng Markdown (tiêu đề in đậm, gạch đầu dòng súc tích, công thức toán bọc trong `$...$`).
+QUY TẮC NGHIÊM NGẶT CHỐNG BỊA NGUỒN:
+1. TUYỆT ĐỐI KHÔNG tự tạo, bịa đặt hoặc đoán bất kỳ URL, đường link trang web, tên tài liệu hay số trang trích dẫn nào từ trí nhớ.
+2. KHÔNG viết các dòng kiểu "Nguồn tham khảo: https://..." trong nội dung câu trả lời (hệ thống sẽ tự hiển thị các nguồn đã xác thực từ công cụ tìm kiếm nếu có).
+3. Đi thẳng vào nội dung chính, trình bày gọn gàng bằng Markdown (tiêu đề in đậm, gạch đầu dòng súc tích, công thức toán bọc trong `$...$`).
 
 === NGỮ CẢNH HỘI THOẠI GẦN ĐÂY ===
 {history_block or "(Chưa có)"}
@@ -494,13 +549,46 @@ QUY TẮC:
 === CÂU HỎI ===
 {question}
 """
+    # Ưu tiên gọi Gemini với Google Search Grounding thật để lấy nguồn web xác thực
+    client = _get_gemini_client()
+    candidates: list[str] = []
+    for m in [settings.gemini_model, *FALLBACK_MODELS]:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    grounded_config = types.GenerateContentConfig(
+        thinking_config=types.ThinkingConfig(thinking_budget=0),
+        tools=[types.Tool(google_search=types.GoogleSearch())],
+    )
+
+    for model_name in candidates:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=grounded_config,
+            )
+            text = (response.text or "").strip()
+            if text:
+                return text, _extract_verified_web_sources(response)
+        except Exception as exc:
+            err_str = str(exc)
+            if any(
+                code in err_str
+                for code in ("503", "429", "404", "400", "UNAVAILABLE", "NOT_FOUND", "INVALID_ARGUMENT")
+            ):
+                continue
+            break
+
+    # Fallback an toàn (không có web search): trả lời bằng kiến thức tổng quát với danh sách nguồn rỗng
     try:
         raw_text, _ = _call_gemini_with_fallback(prompt)
-        return raw_text.strip() or (
+        fallback_text = raw_text.strip() or (
             "Sorry, I could not generate an answer right now."
             if lang_override == "en"
             else "Xin lỗi, tôi chưa thể tạo câu trả lời lúc này."
         )
+        return fallback_text, []
     except HTTPException:
         raise
     except Exception as exc:

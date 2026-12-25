@@ -13,7 +13,6 @@ import {
   Sun,
   Moon,
   Menu,
-  Shield,
 } from 'lucide-react';
 import type { Subject } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -207,17 +206,6 @@ export const Header: React.FC<HeaderProps> = ({
                   <Settings size={14} />
                   <span>{t('nav.settings')}</span>
                 </Link>
-
-                {user.role === 'admin' && (
-                  <Link
-                    href="/admin"
-                    onClick={() => setIsDropdownOpen(false)}
-                    className="w-full text-left px-3 py-2 rounded-lg text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50/80 dark:hover:bg-indigo-500/15 font-medium flex items-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <Shield size={14} className="shrink-0" />
-                    <span>{t('admin.adminPanelLink')}</span>
-                  </Link>
-                )}
 
                 <div className="h-[1px] bg-border-subtle my-1" />
 

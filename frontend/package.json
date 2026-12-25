@@ -9,6 +9,13 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/markdown": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "clsx": "^2.1.1",
     "framer-motion": "^15.0.3",
     "katex": "^0.19.1",

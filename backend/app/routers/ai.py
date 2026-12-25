@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
+import re
 from uuid import uuid4
+from app.services.citation_evidence import resolve_citations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
@@ -891,14 +893,26 @@ def rag_chat(
     )
     history = [{"sender": m.sender, "content": m.content} for m in recent_msgs[-6:]]
 
-    # TIER 3 (Explicit General Knowledge Fallback)
+    # TIER 3 (Explicit General Knowledge Fallback with Real Google Search Grounding)
     if data.allow_general_knowledge:
-        general_answer = generate_general_knowledge_answer(
+        general_answer, web_sources = generate_general_knowledge_answer(
             question=data.query.strip(),
             history=history,
             preferences=current_user.preferences,
             lang_override=data.lang,
         )
+        web_citations = [
+            {
+                "id": f"web_{uuid4().hex[:8]}",
+                "sourceType": "web",
+                "documentId": "",
+                "documentTitle": src["title"],
+                "url": src["url"],
+                "domain": src["domain"],
+            }
+            for src in web_sources
+            if src.get("url")
+        ]
         user_msg, assistant_msg = _persist_chat_pair(
             db=db,
             user_id=current_user.id,
@@ -908,7 +922,7 @@ def rag_chat(
             conversation_id=conversation_id,
             user_text=data.query.strip(),
             assistant_text=general_answer,
-            citations=[],
+            citations=web_citations,
         )
         return ChatExchangeResponse(
             user_message=user_msg,
@@ -1222,29 +1236,11 @@ def rag_chat(
         else:
             response_status = "not_found"
 
-    # Khử trùng lặp dẫn chứng theo (document_id, page_number)
-    citations: list[dict] = []
-    if not is_not_found and not used_overview_fallback:
-        seen_cite_keys: set[tuple[str, int | None]] = set()
-        for c in chunks:
-            page_num = c.get("page_number")
-            doc_key = str(c.get("document_id", ""))
-            if page_num is None:
-                continue
-            cite_key = (doc_key, int(page_num))
-            if cite_key in seen_cite_keys:
-                continue
-            seen_cite_keys.add(cite_key)
-            citations.append(
-                {
-                    "id": f"cit_{uuid4().hex[:8]}",
-                    "documentId": doc_key,
-                    "documentTitle": c.get("document_title", "Tài liệu"),
-                    "pageNumber": int(page_num),
-                    "snippet": (c.get("snippet") or "")[:240],
-                    "similarityScore": c.get("similarity_score", 0.8),
-                }
-            )
+    answer, citations = resolve_citations(
+        answer,
+        [] if is_not_found or used_overview_fallback else chunks,
+        attached_pages if pdf_attachment and attached_pages else [],
+    )
 
     # 4. Lưu cả câu hỏi lẫn câu trả lời vào PostgreSQL
     user_msg, assistant_msg = _persist_chat_pair(

@@ -15,6 +15,7 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
+import { NoteEditor } from '@/components/common/NoteEditor';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { useAuth } from '@/context/AuthContext';
@@ -59,7 +60,6 @@ export default function NotesPage() {
   const writeQueue = useRef(Promise.resolve());
   const flushCurrent = useRef<() => Promise<boolean | undefined>>(async () => undefined);
   const pendingWrites = useRef(0);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const openedLink = useRef(false);
   const [mobilePane, setMobilePane] = useState<'list' | 'editor'>('list');
 
@@ -557,6 +557,14 @@ export default function NotesPage() {
                         </Link>
                       )}
 
+                      <a
+                        href={'data:text/markdown;charset=utf-8,' + encodeURIComponent([draftTitle && '# ' + draftTitle, draftContent].filter(Boolean).join('\n\n'))}
+                        download={`${draftTitle.trim() || t('notes.untitled')}.md`}
+                        title={lang === 'vi' ? 'Tải ghi chú Markdown' : 'Download Markdown note'}
+                        className="rounded-lg px-2 py-1 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      >
+                        .md ↓
+                      </a>
                       <button
                         type="button"
                         onClick={() => void handleCopyNote()}
@@ -649,27 +657,10 @@ export default function NotesPage() {
                         className="w-full bg-transparent text-2xl md:text-3xl font-bold tracking-tight text-text-primary placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none pb-3 border-b border-zinc-200/70 dark:border-white/[0.06]"
                       />
 
-                      <div className="flex flex-wrap gap-1 border-b border-slate-100 dark:border-zinc-800 py-2">
-                        {[
-                          ['Tiêu đề', 'Heading', '## ', ''], ['In đậm', 'Bold', '**', '**'],
-                          ['In nghiêng', 'Italic', '*', '*'], ['Danh sách', 'List', '- ', ''], ['Checklist', 'Checklist', '- [ ] ', ''],
-                        ].map(([vi, en, prefix, suffix]) => (
-                          <button key={en} className="rounded-lg px-2 py-1 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-sky-50 dark:hover:bg-zinc-800" onClick={() => {
-                            const field = bodyRef.current;
-                            if (!field) return;
-                            const { selectionStart: start, selectionEnd: end } = field;
-                            const lineBreak = !suffix && start && draftContent[start - 1] !== '\n' ? '\n' : '';
-                            setDraftContent(draftContent.slice(0, start) + lineBreak + prefix + draftContent.slice(start, end) + suffix + draftContent.slice(end));
-                            requestAnimationFrame(() => { field.focus(); field.setSelectionRange(start + lineBreak.length + prefix.length, end + lineBreak.length + prefix.length); });
-                          }}>{lang === 'vi' ? vi : en}</button>
-                        ))}
-                      </div>
-                      <textarea ref={bodyRef}
-                        value={draftContent}
-                        onChange={(e) => setDraftContent(e.target.value)}
-                        placeholder={t('notes.contentPlaceholder')}
-                        spellCheck={false}
-                        className="flex-1 w-full min-h-[420px] pt-5 bg-transparent resize-none text-[15px] text-text-primary placeholder:text-zinc-400 dark:placeholder:text-zinc-600 leading-7 focus:outline-none"
+                      <NoteEditor
+                        key={selectedNote.id}
+                        initialContent={lastSavedRef.current.id === selectedNote.id ? draftContent : selectedNote.content}
+                        onChange={setDraftContent}
                       />
                     </div>
                   </div>

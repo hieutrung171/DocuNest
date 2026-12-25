@@ -17,7 +17,6 @@ import {
   Bot,
   Clock,
   NotebookPen,
-  Shield,
   X,
 } from 'lucide-react';
 import type { Subject } from '@/types';
@@ -441,23 +440,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           </div>
         </div>
-
-        {/* Subtle Admin Console Entry at Bottom of User Sidebar (for Admins only) */}
-        {user?.role === 'admin' && (
-          <div className="p-2.5 border-t border-slate-200/70 dark:border-white/[0.06] shrink-0">
-            <Link
-              href="/admin"
-              onClick={onCloseMobile}
-              title={t('admin.adminPanelLink')}
-              className={`w-full h-9 rounded-xl bg-slate-100/80 hover:bg-slate-200/70 dark:bg-zinc-800/70 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center transition-colors ${
-                isCollapsed ? 'justify-center px-0' : 'justify-center gap-2 px-3'
-              }`}
-            >
-              <Shield size={14} className="text-indigo-500 dark:text-indigo-400 shrink-0" />
-              {!isCollapsed && <span className="truncate">{t('admin.adminPanelLink')}</span>}
-            </Link>
-          </div>
-        )}
       </aside>
     </>
   );

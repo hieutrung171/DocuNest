@@ -19,6 +19,7 @@ import {
   SquarePen,
   PanelLeft,
   Eye,
+  ExternalLink,
 } from 'lucide-react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
@@ -43,7 +44,10 @@ function deduplicateCitations(citations?: Citation[]): Citation[] {
   const seen = new Set<string>();
   const result: Citation[] = [];
   for (const cite of citations) {
-    const key = `${cite.documentId}:${cite.pageNumber ?? 0}`;
+    const isWeb = cite.sourceType === 'web' || Boolean(cite.url);
+    const key = isWeb
+      ? `web:${cite.url || ''}`
+      : `doc:${cite.documentId}:${cite.pageNumber ?? 0}`;
     if (!seen.has(key)) {
       seen.add(key);
       result.push(cite);
@@ -572,6 +576,21 @@ function ChatPageContent() {
                           const uniqueCitations = !isUser
                             ? deduplicateCitations(m.citations)
                             : [];
+                          const webCitations = uniqueCitations.filter(
+                            (c) =>
+                              (c.sourceType === 'web' || Boolean(c.url)) &&
+                              typeof c.url === 'string' &&
+                              /^https?:\/\//i.test(c.url)
+                          );
+                          const docCitations = uniqueCitations.filter(
+                            (c) =>
+                              c.sourceType !== 'web' &&
+                              !c.url &&
+                              Boolean(c.documentId)
+                          );
+                          const isOutsideDocs = Boolean(
+                            m.isGeneralKnowledge || webCitations.length > 0
+                          );
 
                           if (isUser) {
                             return (
@@ -617,12 +636,16 @@ function ChatPageContent() {
 
                               {/* Clean Reading Area */}
                               <div className="flex-1 min-w-0 space-y-3">
-                                {/* Tier 3 Warning Pill: Outside Course Materials */}
-                                {m.isGeneralKnowledge && (
+                                {/* Tier 3 Warning Pill: Outside Your Documents */}
+                                {isOutsideDocs && (
                                   <div>
-                                    <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200/70 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25 text-xs font-medium rounded-md px-2 py-0.5">
+                                    <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200/70 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25 text-xs font-medium rounded-md px-2.5 py-0.5">
                                       <AlertTriangle size={12} className="shrink-0" />
-                                      <span>{t('chat.generalKnowledgeBadge')}</span>
+                                      <span>
+                                        {webCitations.length > 0
+                                          ? t('chat.generalKnowledgeBadge')
+                                          : t('chat.generalKnowledgeOnlyBadge')}
+                                      </span>
                                     </span>
                                   </div>
                                 )}
@@ -678,13 +701,41 @@ function ChatPageContent() {
                                   </div>
                                 )}
 
-                                {/* In-Place Citation Chips (STRICTLY Stay on /chat via Modal) */}
-                                {!m.isGeneralKnowledge && uniqueCitations.length > 0 && (
+                                {/* Verified External Web Sources (Tier 3 Google Search Grounding ONLY) */}
+                                {isOutsideDocs && webCitations.length > 0 && (
+                                  <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500 mr-1">
+                                      {t('chat.webSourcesLabel')}
+                                    </span>
+                                    {webCitations.map((cite) => (
+                                      <a
+                                        key={cite.url}
+                                        href={cite.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={cite.url}
+                                        className="inline-flex items-center gap-1.5 max-w-[260px] px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100/90 hover:bg-slate-200/80 text-slate-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-200 border border-slate-200/80 dark:border-zinc-700 transition-colors"
+                                      >
+                                        <Globe size={11} className="text-sky-500 shrink-0" />
+                                        <span className="truncate">{cite.documentTitle}</span>
+                                        {cite.domain && (
+                                          <span className="text-[10px] text-slate-400 dark:text-zinc-400 shrink-0">
+                                            · {cite.domain}
+                                          </span>
+                                        )}
+                                        <ExternalLink size={10} className="shrink-0 opacity-70" />
+                                      </a>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {/* In-Place Document Citation Chips (STRICTLY Cited Pages Only, Stay on /chat via Modal) */}
+                                {!isOutsideDocs && docCitations.length > 0 && (
                                   <div className="pt-1 flex flex-wrap items-center gap-1.5">
                                     <span className="text-[11px] font-medium text-slate-400 dark:text-zinc-500 mr-1">
                                       {t('chat.references')}
                                     </span>
-                                    {uniqueCitations.map((cite, index) => (
+                                    {docCitations.map((cite, index) => (
                                       <button
                                         key={`${cite.documentId}-${cite.pageNumber ?? 0}`}
                                         type="button"

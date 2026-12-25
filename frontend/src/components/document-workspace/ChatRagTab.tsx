@@ -15,6 +15,7 @@ import { notesApi } from '@/lib/api';
 import { useToast } from '@/context/ToastContext';
 
 interface ChatRagTabProps {
+  hideUserAvatar?: boolean;
   documentId?: string;
   messages: ChatMessage[];
   isLoading: boolean;
@@ -24,6 +25,7 @@ interface ChatRagTabProps {
 }
 
 export const ChatRagTab: React.FC<ChatRagTabProps> = ({
+  hideUserAvatar = false,
   messages,
   isLoading,
   onSendMessage,
@@ -187,7 +189,7 @@ export const ChatRagTab: React.FC<ChatRagTabProps> = ({
                 )}
               </div>
 
-              {msg.sender === 'user' && (
+              {!hideUserAvatar && msg.sender === 'user' && (
                 <div className="w-7 h-7 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center shrink-0 mt-0.5 text-xs font-bold">
                   U
                 </div>

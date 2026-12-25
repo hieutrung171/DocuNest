@@ -5,8 +5,6 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Play,
-  Pause,
-  RotateCcw,
   Square,
   Plus,
   Check,
@@ -25,7 +23,6 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Coffee,
-  Bell,
   Loader2,
   CheckCircle2,
   CloudRain,
@@ -33,11 +30,13 @@ import {
   Users,
   ArrowLeft,
 } from 'lucide-react';
+import { NoteEditor } from '@/components/common/NoteEditor';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { DocumentViewer } from '@/components/document-workspace/DocumentViewer';
 import { SummaryTab } from '@/components/document-workspace/SummaryTab';
 import { ChatRagTab } from '@/components/document-workspace/ChatRagTab';
+import { ConfirmModal } from '@/components/modals/ConfirmModal';
 import { useSessionNotes } from '@/components/study/useSessionNotes';
 import { FileTypeVisual } from '@/components/FileTypeVisual';
 import { useAuth } from '@/context/AuthContext';
@@ -46,7 +45,6 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { aiApi, documentsApi, studyApi, subjectsApi } from '@/lib/api';
 import {
   ambientAudio,
-  playSoftBellChime,
   type AmbientSoundType,
 } from '@/lib/ambientAudio';
 import type {
@@ -59,10 +57,8 @@ import type {
 } from '@/types';
 
 type StudyPhase = 'setup' | 'focus';
-type DurationPreset = '25' | '50' | 'custom';
 type FocusRightTab = 'summary' | 'chat' | 'notes';
-type TopbarPopover = null | 'pomodoro' | 'sound' | 'goals';
-type TimerKind = 'focus' | 'break';
+type TopbarPopover = null | 'sound' | 'goals';
 
 interface StudyTask {
   id: string;
@@ -82,13 +78,6 @@ const INTERACTION_THROTTLE_MS = 10_000;
 const IDLE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
 const HIDDEN_TAB_TIMEOUT_MS = 60 * 1000; // 60 seconds
 const MIN_INTERACTIONS_FOR_STREAK = 3;
-
-function formatClock(totalSeconds: number): string {
-  const safe = Math.max(0, totalSeconds);
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
 
 function StudySpacePageContent() {
   const router = useRouter();
@@ -126,18 +115,10 @@ function StudySpacePageContent() {
   const [docSearch, setDocSearch] = useState('');
   const [docSubjectFilter, setDocSubjectFilter] = useState('all');
 
-  const [durationPreset, setDurationPreset] = useState<DurationPreset>('25');
-  const [customMinutes, setCustomMinutes] = useState<number>(35);
-
-  // Step 2: Focus session states
-  const [timerKind, setTimerKind] = useState<TimerKind>('focus');
-  const [sessionTotalSeconds, setSessionTotalSeconds] = useState(25 * 60);
-  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
+  // Step 2: Focus session states (silent active-time & streak tracking)
   const [totalFocusElapsed, setTotalFocusElapsed] = useState(0); // total across session
   const [unsavedFocusSeconds, setUnsavedFocusSeconds] = useState(0); // since last DB flush
   const [isRunning, setIsRunning] = useState(false);
-  const [chimeEnabled, setChimeEnabled] = useState(true);
-  const [showBreakScreen, setShowBreakScreen] = useState(false);
   const [isSavingSession, setIsSavingSession] = useState(false);
 
   // Anti-Idle & Genuine Study Interaction Tracking
@@ -173,6 +154,8 @@ function StudySpacePageContent() {
   const [isDocCacheLoading, setIsDocCacheLoading] = useState(false);
   const [isSummaryLoading, setIsSummaryLoading] = useState(false);
   const [isChatLoading, setIsChatLoading] = useState(false);
+  const [clearTarget, setClearTarget] = useState<{ id: string; title: string } | null>(null);
+  const [isClearingChat, setIsClearingChat] = useState(false);
   const [targetPage, setTargetPage] = useState<number | undefined>(undefined);
 
   // Session Summary Modal state
@@ -185,14 +168,13 @@ function StudySpacePageContent() {
   const [keepUnfinishedGoals, setKeepUnfinishedGoals] = useState(true);
 
   const streakToastFiredRef = useRef(false);
+  const streakCreditedTodayRef = useRef(false);
   const finishingRef = useRef(false);
   const unsavedFocusRef = useRef(0);
   const totalFocusRef = useRef(0);
-  const chimeEnabledRef = useRef(true);
   const flushedGoalIdsRef = useRef<Set<string>>(new Set());
   unsavedFocusRef.current = unsavedFocusSeconds;
   totalFocusRef.current = totalFocusElapsed;
-  chimeEnabledRef.current = chimeEnabled;
 
   // Stop ambient audio on page unmount
   useEffect(() => {
@@ -313,10 +295,6 @@ function StudySpacePageContent() {
           [detail.id]: detail.accessRole,
         }));
 
-        const totalSecs = 25 * 60;
-        setTimerKind('focus');
-        setSessionTotalSeconds(totalSecs);
-        setSecondsLeft(totalSecs);
         setTotalFocusElapsed(0);
         setUnsavedFocusSeconds(0);
         totalFocusRef.current = 0;
@@ -333,7 +311,6 @@ function StudySpacePageContent() {
         flushedGoalIdsRef.current = new Set();
         streakToastFiredRef.current = Boolean(studyStats?.today_completed);
         finishingRef.current = false;
-        setShowBreakScreen(false);
         setSummaryModalData(null);
         setActivePopover(null);
         setIsRightPaneCollapsed(false);
@@ -418,12 +395,6 @@ function StudySpacePageContent() {
     });
   }, [documents, docSearch, docSubjectFilter, subjectMap]);
 
-  const resolvedDurationMinutes = useMemo(() => {
-    if (durationPreset === '25') return 25;
-    if (durationPreset === '50') return 50;
-    return Math.min(180, Math.max(1, Number(customMinutes) || 25));
-  }, [durationPreset, customMinutes]);
-
   const buildCombinedGoal = useCallback(() => {
     const pendingDraft = taskInput.trim();
     const goalParts = [
@@ -503,7 +474,7 @@ function StudySpacePageContent() {
       setIsRunning(false);
       isIdlePausedRef.current = true;
       setIsIdlePaused(true);
-      if (!isSharedDoc) {
+      if (!isSharedDoc && !streakCreditedTodayRef.current) {
         showToast(t('study.idlePausedToast'), 'info');
       }
     };
@@ -517,8 +488,7 @@ function StudySpacePageContent() {
         if (
           hiddenSince !== null &&
           Date.now() - hiddenSince >= HIDDEN_TAB_TIMEOUT_MS &&
-          isRunning &&
-          timerKind === 'focus'
+          isRunning
         ) {
           triggerIdlePause();
         } else {
@@ -530,7 +500,7 @@ function StudySpacePageContent() {
     window.document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const idleCheckInterval = window.setInterval(() => {
-      if (!isRunning || timerKind !== 'focus') return;
+      if (!isRunning) return;
       const now = Date.now();
       const hiddenElapsed =
         hiddenSinceRef.current !== null ? now - hiddenSinceRef.current : 0;
@@ -545,37 +515,35 @@ function StudySpacePageContent() {
       window.document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.clearInterval(idleCheckInterval);
     };
-  }, [phase, isSharedDoc, isRunning, timerKind, showToast, t]);
+  }, [phase, isSharedDoc, isRunning, showToast, t]);
 
   // Flush unsaved focus seconds to Backend without leaving Focus Mode (used on Break Screen)
   const sessionNotes = useSessionNotes(phase === 'focus', activeDocId,
     (activeDocId && docMap[activeDocId]?.title) || `${lang === 'vi' ? 'Ghi chú phiên học' : 'Study session notes'} — ${new Date().toLocaleDateString('en-GB')}`);
   const flushNotesRef = useRef(sessionNotes.flush);
   flushNotesRef.current = sessionNotes.flush;
-  const notesField = useRef<HTMLTextAreaElement>(null);
   const sessionEditor = (
-    <section className="w-full max-w-4xl mx-auto p-5 rounded-2xl border border-slate-200/70 bg-white dark:border-zinc-800 dark:bg-zinc-900 text-left">
-      <div className="flex justify-between gap-2 mb-3"><strong>{lang === 'vi' ? 'Ghi chú phiên học' : 'Study session notes'}</strong>
-        <span role="status" className="text-xs text-zinc-500">{t(sessionNotes.draft?.status === 'saving' ? 'common.saving' : sessionNotes.draft?.status === 'error' ? 'notes.saveError' : sessionNotes.draft?.status === 'saved' ? 'notes.savedStatus' : 'common.loading')}</span>
+    <section className="mx-auto flex min-h-full w-full max-w-4xl flex-col bg-white px-4 py-4 text-left dark:bg-zinc-900">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <strong>{lang === 'vi' ? 'Ghi chú phiên học' : 'Study session notes'}</strong>
+        <span role="status" className="text-xs text-zinc-500 dark:text-zinc-400">
+          {t(sessionNotes.draft?.status === 'saving' ? 'common.saving' :
+            sessionNotes.draft?.status === 'error' ? 'notes.saveError' :
+            sessionNotes.draft?.status === 'saved' ? 'notes.savedStatus' : 'common.loading')}
+        </span>
       </div>
-      <div className="my-3 flex flex-wrap gap-1 border-y border-slate-100 py-2 dark:border-zinc-800">
-        {[
-          ['Heading', 'Tiêu đề', '## ', ''], ['Bold', 'In đậm', '**', '**'],
-          ['Italic', 'In nghiêng', '*', '*'], ['List', 'Danh sách', '- ', ''], ['Checklist', 'Checklist', '- [ ] ', ''],
-        ].map(([en, vi, prefix, suffix]) => (
-          <button key={en} disabled={isSavingSession || !sessionNotes.draft || sessionNotes.draft.status === 'loading'}
-            className="rounded-md px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-zinc-800" onClick={() => {
-              const field = notesField.current;
-              if (!field) return;
-              const { value, selectionStart: start, selectionEnd: end } = field;
-              const lead = !suffix && start && value[start - 1] !== '\n' ? '\n' + prefix : prefix;
-              recordStudyInteraction(true, true);
-              sessionNotes.edit(value.slice(0, start) + lead + value.slice(start, end) + suffix + value.slice(end));
-              requestAnimationFrame(() => { field.focus(); field.setSelectionRange(start + lead.length, end + lead.length); });
-            }}>{lang === 'vi' ? vi : en}</button>
-        ))}
-      </div>
-      <textarea ref={notesField} aria-label={t('nav.notes')} placeholder={t('notes.contentPlaceholder')} disabled={isSavingSession || !sessionNotes.draft || sessionNotes.draft.status === 'loading'} value={sessionNotes.draft?.content ?? ''} onChange={e => { recordStudyInteraction(true, true); sessionNotes.edit(e.target.value); }} className="w-full min-h-40 bg-transparent text-[15px] leading-7" />
+      {sessionNotes.draft && sessionNotes.draft.status !== 'loading' && (
+        <NoteEditor
+          key={activeDocId ?? 'general'}
+          initialContent={sessionNotes.draft.content}
+          titleFirst
+          disabled={isSavingSession}
+          onChange={markdown => {
+            recordStudyInteraction(true, true);
+            sessionNotes.edit(markdown);
+          }}
+        />
+      )}
     </section>
   );
 
@@ -583,8 +551,8 @@ function StudySpacePageContent() {
   const finishSession = useCallback(async () => {
     if (finishingRef.current) return;
     finishingRef.current = true;
+    setClearTarget(null);
     setIsRunning(false);
-    setShowBreakScreen(false);
     setActivePopover(null);
     ambientAudio.stop();
     setAmbientType('off');
@@ -648,54 +616,22 @@ function StudySpacePageContent() {
     }
   }, [buildCombinedGoal, selectedDocIds, studyStats, tasks, showToast, t]);
 
-  // Handle timer reaching 00:00
-  const handleTimerZero = useCallback(
-    async (kind: TimerKind) => {
-      setIsRunning(false);
-      if (chimeEnabledRef.current) {
-        playSoftBellChime();
-      }
-      if (kind === 'focus') {
-        await finishSession();
-      } else {
-        showToast(t('study.breakCompleteToast'), 'info');
-        const nextFocusSecs = resolvedDurationMinutes * 60;
-        setTimerKind('focus');
-        setSessionTotalSeconds(nextFocusSecs);
-        setSecondsLeft(nextFocusSecs);
-      }
-    },
-    [finishSession, resolvedDurationMinutes, showToast, t]
-  );
-
-  // Live Pomodoro countdown tick (and silent active-seconds tracking in Shared Mode)
+  // Silent active-seconds ticker (tracks focused time while running and not idle)
   useEffect(() => {
     if (phase !== 'focus' || !isRunning) return;
 
     const interval = window.setInterval(() => {
-      if (timerKind === 'focus') {
-        setTotalFocusElapsed((prev) => prev + 1);
-        setUnsavedFocusSeconds((prev) => prev + 1);
-      }
-      if (!isSharedDoc) {
-        setSecondsLeft((prev) => {
-          if (prev <= 1) {
-            window.clearInterval(interval);
-            window.setTimeout(() => void handleTimerZero(timerKind), 0);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }
+      setTotalFocusElapsed((prev) => prev + 1);
+      setUnsavedFocusSeconds((prev) => prev + 1);
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [phase, isRunning, isSharedDoc, timerKind, handleTimerZero]);
+  }, [phase, isRunning]);
 
-  // Silent background streak persistence for Shared Mode (auto-credit on threshold or on exit)
+  // Silent background streak persistence (auto-credit on threshold or on exit)
   const silentFlushingRef = useRef(false);
-  const flushSilentSharedSession = useCallback(async () => {
-    if (!isSharedDoc || silentFlushingRef.current) return;
+  const flushSilentSession = useCallback(async () => {
+    if (silentFlushingRef.current) return;
     const secs = unsavedFocusRef.current;
     const qualified =
       interactionCountRef.current >= MIN_INTERACTIONS_FOR_STREAK ||
@@ -709,7 +645,7 @@ function StudySpacePageContent() {
         activeSeconds: secs,
         interactionCount: interactionCountRef.current,
         hasSubstantiveAction: hasSubstantiveActionRef.current,
-        goal: null,
+        goal: isSharedDoc ? null : buildCombinedGoal(),
         completedGoals: [],
         documentIds: selectedDocIds,
       });
@@ -734,7 +670,7 @@ function StudySpacePageContent() {
     } finally {
       silentFlushingRef.current = false;
     }
-  }, [isSharedDoc, selectedDocIds, showToast, t]);
+  }, [isSharedDoc, buildCombinedGoal, selectedDocIds, showToast, t]);
 
   // Live Streak Ring progress calculation (only counts live session time once genuine interaction occurred)
   const isSessionInteractionQualified =
@@ -746,76 +682,46 @@ function StudySpacePageContent() {
     (phase === 'focus' && isSessionInteractionQualified ? unsavedFocusSeconds : 0);
   const liveTodayMinutes = Math.floor(liveTodaySeconds / 60);
   const liveTodayCompleted = liveTodaySeconds >= thresholdSeconds;
+  const streakCreditedToday = Boolean(studyStats?.today_completed || liveTodayCompleted);
+  streakCreditedTodayRef.current = streakCreditedToday;
   const liveStreakRatio = Math.min(1, liveTodaySeconds / Math.max(1, thresholdSeconds));
   const liveRemainingMinutes = Math.max(
     1,
     Math.ceil((thresholdSeconds - liveTodaySeconds) / 60)
   );
 
-  // Auto-credit streak in Shared Mode as soon as threshold + interaction are met
+  // Auto-credit streak as soon as active-time + interaction threshold are met
   useEffect(() => {
     if (
       phase === 'focus' &&
-      isSharedDoc &&
       isSessionInteractionQualified &&
       !studyStats?.today_completed &&
       liveTodayCompleted &&
       unsavedFocusSeconds >= 60
     ) {
-      void flushSilentSharedSession();
+      void flushSilentSession();
     }
   }, [
     phase,
-    isSharedDoc,
     isSessionInteractionQualified,
     studyStats?.today_completed,
     liveTodayCompleted,
     unsavedFocusSeconds,
-    flushSilentSharedSession,
+    flushSilentSession,
   ]);
 
-  // Flush silent Shared Mode session on pagehide / unmount
+  // Flush active session silently on pagehide / unmount
   useEffect(() => {
-    if (phase !== 'focus' || !isSharedDoc) return;
+    if (phase !== 'focus') return;
     const handlePageHide = () => {
-      void flushSilentSharedSession();
+      void flushSilentSession();
     };
     window.addEventListener('pagehide', handlePageHide);
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
-      void flushSilentSharedSession();
+      void flushSilentSession();
     };
-  }, [phase, isSharedDoc, flushSilentSharedSession]);
-
-  // Celebrate crossing 5-minute threshold once per session
-  useEffect(() => {
-    if (
-      phase === 'focus' &&
-      !isSharedDoc &&
-      !studyStats?.today_completed &&
-      liveTodayCompleted &&
-      !streakToastFiredRef.current
-    ) {
-      streakToastFiredRef.current = true;
-      showToast(
-        t('study.streakKeptBadge', { threshold: thresholdMinutes }),
-        'success'
-      );
-    }
-  }, [phase, isSharedDoc, studyStats?.today_completed, liveTodayCompleted, thresholdMinutes, showToast, t]);
-
-  // Browser tab title live countdown
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (phase === 'focus' && isRunning && !isSharedDoc) {
-      window.document.title = `${formatClock(secondsLeft)} · DocuNest`;
-    } else {
-      window.document.title = 'DocuNest — Quản lý tài liệu & Ôn tập học phần';
-    }
-    return () => {
-      window.document.title = 'DocuNest — Quản lý tài liệu & Ôn tập học phần';
-    };
-  }, [phase, isRunning, isSharedDoc, secondsLeft]);
+  }, [phase, flushSilentSession]);
 
   // Load details + summary + RAG chat for active document in Focus Mode (with cache)
   useEffect(() => {
@@ -874,30 +780,6 @@ function StudySpacePageContent() {
     window.addEventListener('pointerup', onPointerUp);
   };
 
-  // Pomodoro Popover Controls
-  const handleAddFiveMinutes = () => {
-    setSecondsLeft((prev) => prev + 5 * 60);
-    setSessionTotalSeconds((prev) => prev + 5 * 60);
-    showToast(t('study.pomoAddedToast'), 'info');
-  };
-
-  const handleResetCurrentTimer = () => {
-    setIsRunning(false);
-    const resetSecs = timerKind === 'break' ? 5 * 60 : resolvedDurationMinutes * 60;
-    setSessionTotalSeconds(resetSecs);
-    setSecondsLeft(resetSecs);
-  };
-
-  const handleSwitchTimerKind = (nextKind: TimerKind, autoStart = true) => {
-    const secs = nextKind === 'break' ? 5 * 60 : resolvedDurationMinutes * 60;
-    setTimerKind(nextKind);
-    setSessionTotalSeconds(secs);
-    setSecondsLeft(secs);
-    setShowBreakScreen(false);
-    setActivePopover(null);
-    setIsRunning(autoStart);
-  };
-
   // Ambient Sound Controls
   const handleSelectAmbient = (nextType: AmbientSoundType) => {
     setAmbientType(nextType);
@@ -930,10 +812,6 @@ function StudySpacePageContent() {
       ]);
       setTaskInput('');
     }
-    const totalSecs = resolvedDurationMinutes * 60;
-    setTimerKind('focus');
-    setSessionTotalSeconds(totalSecs);
-    setSecondsLeft(totalSecs);
     setTotalFocusElapsed(0);
     setUnsavedFocusSeconds(0);
     totalFocusRef.current = 0;
@@ -950,7 +828,6 @@ function StudySpacePageContent() {
     flushedGoalIdsRef.current = new Set();
     streakToastFiredRef.current = Boolean(studyStats?.today_completed);
     finishingRef.current = false;
-    setShowBreakScreen(false);
     setSummaryModalData(null);
     setActivePopover(null);
     setIsRightPaneCollapsed(false);
@@ -1053,7 +930,27 @@ function StudySpacePageContent() {
     }
   };
 
+  const clearStudyChat = async () => {
+    if (!clearTarget || isClearingChat || isChatLoading) return;
+    const { id } = clearTarget;
+    setIsClearingChat(true);
+    try {
+      await aiApi.clearChatMessages({ documentId: id });
+      setDocCache(prev => ({
+        ...prev,
+        [id]: { ...prev[id], messages: [] },
+      }));
+      showToast(t('chat.clearHistorySuccess'), 'success');
+    } catch {
+      showToast(t('chat.clearHistoryError'), 'error');
+    } finally {
+      setIsClearingChat(false);
+      setClearTarget(null);
+    }
+  };
+
   const handleSendChatMessage = async (query: string) => {
+    if (isClearingChat) return;
     if (!activeDocId || !query.trim()) return;
     recordStudyInteraction(true, true);
     try {
@@ -1109,16 +1006,8 @@ function StudySpacePageContent() {
   // RENDER STEP 2: PREMIUM DISTRACTION-FREE FOCUS MODE
   // =========================================================================
   if (phase === 'focus') {
-    const progressRatio =
-      sessionTotalSeconds > 0
-        ? Math.min(1, Math.max(0, (sessionTotalSeconds - secondsLeft) / sessionTotalSeconds))
-        : 0;
     const miniRingR = 13;
     const miniRingC = 2 * Math.PI * miniRingR;
-    const pomoPopoverR = 26;
-    const pomoPopoverC = 2 * Math.PI * pomoPopoverR;
-    const freeRingR = 104;
-    const freeRingC = 2 * Math.PI * freeRingR;
 
     const streakTooltip = liveTodayCompleted
       ? t('study.streakRingTooltipDone', { minutes: liveTodayMinutes })
@@ -1144,21 +1033,13 @@ function StudySpacePageContent() {
         ref={focusWorkspaceRef}
         className="h-dvh w-full overflow-hidden flex flex-col bg-[#F4F7FB] dark:bg-zinc-950 text-text-primary"
       >
-        {/* Balanced 3-Zone Focus Topbar */}
+        {/* Clean Focus Topbar */}
         <header
           ref={topbarRef}
           className="h-14 px-2 sm:px-4 bg-white dark:bg-zinc-900/90 border-b border-zinc-200 dark:border-white/[0.08] flex items-center justify-between gap-3 relative shrink-0 z-30"
         >
-          {/* ZONE 1 (Left): Back button (Shared Mode) + Neutral Linear/Notion-style Document Tabs */}
-          <div
-            className={`flex items-center gap-1.5 min-w-0 overflow-x-auto thin-scrollbar ${
-              isSharedDoc
-                ? 'flex-1 max-w-none'
-                : selectedDocs.length === 1
-                  ? 'max-w-[45%] md:max-w-[38vw]'
-                  : 'max-w-[36%] md:max-w-[38%]'
-            }`}
-          >
+          {/* Left: Back button (Shared Mode) + Neutral Linear/Notion-style Document Tabs */}
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto thin-scrollbar">
             {isSharedDoc && (
               <>
                 <button
@@ -1166,7 +1047,7 @@ function StudySpacePageContent() {
                   onClick={() => {
                     void (async () => {
                       await flushNotesRef.current().catch(() => {});
-                      await flushSilentSharedSession();
+                      await flushSilentSession();
                       router.push('/shared');
                     })();
                   }}
@@ -1230,199 +1111,7 @@ function StudySpacePageContent() {
             )}
           </div>
 
-          {/* ZONE 2 (Center Focal Point): Pomodoro Clock + Play/Pause + Reset + Popover (Hidden in Shared Mode) */}
-          {!isSharedDoc && (
-          <div className="lg:absolute lg:left-1/2 lg:-translate-x-1/2 flex items-center gap-1 shrink-0">
-            <div className="relative flex items-center h-9 rounded-full bg-slate-100/90 dark:bg-zinc-800/80 px-1 gap-0.5">
-              {/* Clickable Clock Trigger for Pomodoro Popover */}
-              <button
-                type="button"
-                onClick={() =>
-                  setActivePopover((prev) => (prev === 'pomodoro' ? null : 'pomodoro'))
-                }
-                title={
-                  isRunning && !isIdlePaused && timerKind === 'focus'
-                    ? t('study.trackingActiveTooltip', { count: interactionCount })
-                    : t('study.trackingPausedTooltip')
-                }
-                className="h-7 px-2 rounded-md hover:bg-surface-hover dark:hover:bg-zinc-800/80 inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <span
-                  title={
-                    isRunning && !isIdlePaused && timerKind === 'focus'
-                      ? t('study.trackingActiveTooltip', { count: interactionCount })
-                      : t('study.trackingPausedTooltip')
-                  }
-                  className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
-                    isRunning && !isIdlePaused && timerKind === 'focus'
-                      ? 'bg-emerald-500 motion-safe:animate-pulse'
-                      : 'bg-amber-500'
-                  }`}
-                />
-                <span className="text-base font-semibold font-mono tabular-nums text-text-primary leading-none">
-                  {formatClock(secondsLeft)}
-                </span>
-                {timerKind === 'break' && (
-                  <span className="hidden sm:inline text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 leading-none">
-                    5m
-                  </span>
-                )}
-              </button>
-
-              <span className="h-4 w-px bg-zinc-200 dark:bg-white/[0.08] mx-0.5" />
-
-              {/* Play / Pause */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRunning((prev) => {
-                    const next = !prev;
-                    if (next) {
-                      lastActiveAtRef.current = Date.now();
-                      isIdlePausedRef.current = false;
-                      setIsIdlePaused(false);
-                    }
-                    return next;
-                  });
-                }}
-                title={isRunning ? t('study.pauseBtn') : t('study.resumeBtn')}
-                aria-label={isRunning ? t('study.pauseBtn') : t('study.resumeBtn')}
-                className="h-7 w-7 rounded-md text-text-secondary hover:text-text-primary hover:bg-surface-hover dark:hover:bg-zinc-800/80 inline-flex items-center justify-center transition-colors cursor-pointer"
-              >
-                {isRunning ? <Pause size={14} /> : <Play size={14} />}
-              </button>
-
-              {/* Compact Reset */}
-              <button
-                type="button"
-                onClick={handleResetCurrentTimer}
-                title={t('study.resetBtn')}
-                aria-label={t('study.resetBtn')}
-                className="h-7 w-7 rounded-md text-text-muted hover:text-text-primary hover:bg-surface-hover dark:hover:bg-zinc-800/80 inline-flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <RotateCcw size={13} />
-              </button>
-
-              {/* Pomodoro Control Popover */}
-              {activePopover === 'pomodoro' && (
-                <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2.5 w-72 rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-surface dark:bg-zinc-900 shadow-2xl p-4 z-50 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-text-primary">
-                      {t('study.pomoPopoverTitle')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActivePopover(null)}
-                      className="p-1 text-text-muted hover:text-text-primary cursor-pointer"
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-
-                  {/* Mini Progress Ring + Status */}
-                  <div className="flex items-center gap-3.5 p-3 rounded-lg bg-canvas dark:bg-zinc-950/70 border border-zinc-200/80 dark:border-white/[0.06]">
-                    <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
-                      <svg className="w-full h-full -rotate-90" viewBox="0 0 60 60">
-                        <circle
-                          cx="30"
-                          cy="30"
-                          r={pomoPopoverR}
-                          fill="none"
-                          className="stroke-zinc-200 dark:stroke-white/[0.08]"
-                          strokeWidth="3"
-                        />
-                        <circle
-                          cx="30"
-                          cy="30"
-                          r={pomoPopoverR}
-                          fill="none"
-                          strokeWidth="3"
-                          strokeLinecap="round"
-                          strokeDasharray={pomoPopoverC}
-                          strokeDashoffset={pomoPopoverC * (1 - progressRatio)}
-                          className={
-                            timerKind === 'break'
-                              ? 'stroke-amber-500'
-                              : 'stroke-zinc-900 dark:stroke-zinc-100'
-                          }
-                        />
-                      </svg>
-                      <span className="absolute text-[11px] font-mono font-semibold tabular-nums text-text-primary">
-                        {Math.round(progressRatio * 100)}%
-                      </span>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-base font-semibold font-mono tabular-nums text-text-primary">
-                        {formatClock(secondsLeft)}
-                      </p>
-                      <p className="text-[11px] text-text-muted mt-0.5">
-                        {timerKind === 'break'
-                          ? t('study.statusBreak')
-                          : isRunning
-                            ? t('study.statusFocus')
-                            : t('study.statusPaused')}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Quick Actions: +5 min & Switch Break/Focus */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAddFiveMinutes}
-                      className="h-8 px-2.5 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-canvas dark:bg-zinc-950 hover:bg-surface-hover text-xs font-medium text-text-primary inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Plus size={12} />
-                      <span>{t('study.pomoAdd5Min')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleSwitchTimerKind(timerKind === 'break' ? 'focus' : 'break', true)
-                      }
-                      className="h-8 px-2.5 rounded-md border border-zinc-200 dark:border-white/[0.08] bg-canvas dark:bg-zinc-950 hover:bg-surface-hover text-xs font-medium text-text-primary inline-flex items-center justify-center gap-1 transition-colors cursor-pointer truncate"
-                    >
-                      <Coffee size={12} className="shrink-0 text-amber-500" />
-                      <span className="truncate">
-                        {timerKind === 'break'
-                          ? t('study.pomoSwitchFocus')
-                          : t('study.pomoSwitchBreak')}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Chime Toggle */}
-                  <div className="pt-2 border-t border-zinc-200/70 dark:border-white/[0.06] flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-text-secondary">
-                      <Bell size={13} className="text-zinc-400" />
-                      <span>{t('study.pomoChimeLabel')}</span>
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={chimeEnabled}
-                      onClick={() => setChimeEnabled((prev) => !prev)}
-                      className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
-                        chimeEnabled ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-zinc-300 dark:bg-zinc-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
-                          chimeEnabled
-                            ? 'translate-x-[18px] bg-white dark:bg-zinc-950'
-                            : 'translate-x-0.5 bg-white'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-          )}
-
-          {/* ZONE 3 (Right): Mini Streak Ring, Ambient Sound, Goals, Collapse Right, End Session */}
+          {/* Right: Mini Streak Ring, Ambient Sound, Goals, Collapse Right, End Session */}
           <div className="flex items-center gap-1.5 shrink-0 relative">
             {/* Compact Streak Progress Ring with Hover Tooltip */}
             <div className="relative group" title={streakTooltip}>
@@ -1692,22 +1381,10 @@ function StudySpacePageContent() {
               </button>
             )}
           </div>
-
-          {/* 2px Pomodoro Progress Hairline along bottom edge of Topbar (Hidden in Shared Mode) */}
-          {!isSharedDoc && (
-            <div className="absolute left-0 right-0 bottom-0 h-[2px] bg-zinc-200/50 dark:bg-white/[0.04] pointer-events-none">
-              <div
-                className={`h-full transition-[width] duration-700 ${
-                  timerKind === 'break' ? 'bg-amber-500' : 'bg-zinc-900 dark:bg-zinc-100'
-                }`}
-                style={{ width: `${Math.round(progressRatio * 100)}%` }}
-              />
-            </div>
-          )}
         </header>
 
-        {/* Subtle Non-Intrusive Idle Auto-Pause Banner (Hidden in Shared Mode) */}
-        {!isSharedDoc && isIdlePaused && (
+        {/* Subtle Non-Intrusive Idle Auto-Pause Banner (Hidden in Shared Mode or once today's streak is already achieved) */}
+        {!isSharedDoc && !streakCreditedToday && isIdlePaused && (
           <div className="px-4 py-2 bg-amber-50/90 dark:bg-amber-500/10 border-b border-amber-200/70 dark:border-amber-500/20 flex items-center justify-center gap-3 text-xs text-amber-800 dark:text-amber-300 shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
             <span>{t('study.idlePausedToast')}</span>
@@ -1876,16 +1553,32 @@ function StudySpacePageContent() {
                       />
                     )}
                     {focusRightTab === 'chat' && (
-                      <ChatRagTab
-                        documentId={activeDoc.id}
-                        messages={activeCache?.messages ?? []}
-                        isLoading={isChatLoading}
-                        onSendMessage={(msg) => void handleSendChatMessage(msg)}
-                        onJumpToPage={(page) => {
-                          recordStudyInteraction(true, true);
-                          setTargetPage(page);
-                        }}
-                      />
+                      <div className="flex h-full flex-col">
+                        <div className="flex justify-end px-3 pt-2">
+                          <button
+                            type="button"
+                            disabled={!activeCache?.messages.length || isChatLoading || isClearingChat}
+                            onClick={() => setClearTarget({ id: activeDoc.id, title: activeDoc.title })}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 dark:text-zinc-400 enabled:hover:bg-rose-50 enabled:hover:text-rose-600 dark:enabled:hover:bg-rose-500/10 dark:enabled:hover:text-rose-400 disabled:opacity-40 transition-colors"
+                          >
+                            <Trash2 size={14} />
+                            {t('chat.clearStudyChat')}
+                          </button>
+                        </div>
+                        <div className="min-h-0 flex-1">
+                          <ChatRagTab
+                            hideUserAvatar
+                            documentId={activeDoc.id}
+                            messages={activeCache?.messages ?? []}
+                            isLoading={isChatLoading}
+                            onSendMessage={(msg) => void handleSendChatMessage(msg)}
+                            onJumpToPage={(page) => {
+                              recordStudyInteraction(true, true);
+                              setTargetPage(page);
+                            }}
+                          />
+                        </div>
+                      </div>
                     )}
                     {focusRightTab === 'notes' && sessionEditor}
                   </div>
@@ -1895,49 +1588,23 @@ function StudySpacePageContent() {
           </>
         ) : (
           /* Open Focus Mode (No Documents Attached) */
-          <div className="flex-1 overflow-y-auto flex flex-col items-center p-6 text-center space-y-6 bg-[#F4F7FB] dark:bg-zinc-950">
-            <div className="relative shrink-0 w-60 h-60 flex items-center justify-center">
-              <svg className="w-full h-full -rotate-90" viewBox="0 0 232 232" aria-hidden="true">
-                <circle
-                  cx="116"
-                  cy="116"
-                  r={freeRingR}
-                  fill="none"
-                  className="stroke-zinc-200 dark:stroke-white/[0.07]"
-                  strokeWidth="2.5"
-                />
-                <circle
-                  cx="116"
-                  cy="116"
-                  r={freeRingR}
-                  fill="none"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeDasharray={freeRingC}
-                  strokeDashoffset={freeRingC * (1 - progressRatio)}
-                  className={`transition-[stroke-dashoffset] duration-500 ${
-                    timerKind === 'break'
-                      ? 'stroke-amber-500'
-                      : 'stroke-zinc-900 dark:stroke-zinc-100'
+          <div className="flex-1 overflow-y-auto flex flex-col items-center p-6 sm:p-10 text-center space-y-6 bg-[#F4F7FB] dark:bg-zinc-950">
+            <div className="max-w-lg space-y-2 pt-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/[0.08] text-xs font-medium text-slate-600 dark:text-zinc-300 shadow-sm">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isRunning && !isIdlePaused
+                      ? 'bg-emerald-500 motion-safe:animate-pulse'
+                      : 'bg-amber-500'
                   }`}
                 />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-5xl font-semibold font-mono tabular-nums text-text-primary">
-                  {formatClock(secondsLeft)}
-                </span>
-                <span className="mt-2 text-xs text-text-muted">
-                  {timerKind === 'break'
-                    ? t('study.statusBreak')
-                    : isRunning
-                      ? t('study.statusFocus')
-                      : t('study.statusPaused')}
+                <span>
+                  {isRunning && !isIdlePaused
+                    ? t('study.statusFocus')
+                    : t('study.statusPaused')}
                 </span>
               </div>
-            </div>
-
-            <div className="max-w-md space-y-1.5">
-              <h2 className="text-base font-semibold text-text-primary">
+              <h2 className="text-lg font-semibold text-text-primary">
                 {tasks.find((item) => !item.completed)?.text ||
                   tasks[0]?.text ||
                   t('study.focusNoDocsTitle')}
@@ -1950,70 +1617,16 @@ function StudySpacePageContent() {
           </div>
         )}
 
-        {/* Calm Break Screen Overlay when Focus Pomodoro Completes */}
-        {showBreakScreen && !summaryModalData && (
-          <div className="fixed inset-0 z-[240] bg-canvas/85 dark:bg-zinc-950/88 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in duration-200">
-            <div className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-surface dark:bg-zinc-900 shadow-2xl p-7 text-center space-y-5">
-              <div className="w-12 h-12 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 flex items-center justify-center mx-auto">
-                <Coffee size={22} />
-              </div>
-
-              <div className="space-y-1.5">
-                <h2 className="text-lg font-semibold text-text-primary">
-                  {t('study.breakTitle')}
-                </h2>
-                <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
-                  {t('study.breakSubtitle')}
-                </p>
-              </div>
-
-              {studyStats && (
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-zinc-200 dark:border-white/[0.08] bg-canvas dark:bg-zinc-950 text-xs">
-                  <Flame
-                    size={13}
-                    className={
-                      studyStats.today_completed ? 'text-amber-500' : 'text-zinc-400'
-                    }
-                  />
-                  <span className="font-medium text-text-primary tabular-nums">
-                    {t('study.streakDaysLabel', { count: studyStats.current_streak })}
-                  </span>
-                  <span className="text-text-muted">·</span>
-                  <span className="font-mono text-zinc-900 dark:text-zinc-100 font-semibold tabular-nums">
-                    {t('study.minutesUnit', { count: studyStats.today_minutes })}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleSwitchTimerKind('break', true)}
-                  className="w-full sm:w-auto h-10 px-5 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Coffee size={15} />
-                  <span>{t('study.breakStart5mBtn')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchTimerKind('focus', true)}
-                  className="w-full sm:w-auto h-10 px-4 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-canvas dark:bg-zinc-950 hover:bg-surface-hover text-sm font-medium text-text-primary inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Play size={14} />
-                  <span>{t('study.breakContinueBtn')}</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void finishSession()}
-                className="text-xs text-text-muted hover:text-text-primary underline underline-offset-4 cursor-pointer"
-              >
-                {t('study.breakFinishLink')}
-              </button>
-            </div>
-          </div>
-        )}
+        <ConfirmModal
+          isOpen={!!clearTarget && !summaryModalData}
+          title={t('chat.clearHistoryTitle')}
+          description={t('chat.clearStudyChatDesc', { title: clearTarget?.title ?? '' })}
+          confirmLabel={t('common.delete')}
+          variant="danger"
+          isLoading={isClearingChat}
+          onCancel={() => setClearTarget(null)}
+          onConfirm={clearStudyChat}
+        />
 
         {/* Session Summary Modal */}
         {summaryModalData && (
@@ -2451,90 +2064,52 @@ function StudySpacePageContent() {
                   </section>
                 </div>
 
-                {/* Right (Sticky w-96): Pomodoro Duration & Session Summary */}
-                <aside className="w-full lg:col-span-4 lg:sticky lg:top-6 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/[0.06] shadow-sm p-6 space-y-6">
-                  {/* Duration Selector */}
-                  <div className="space-y-3">
-                    <h2 className="text-base font-semibold text-text-primary">
-                      <span className="inline-grid place-items-center size-6 rounded-full bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300 text-xs mr-2">03</span>{t('study.stepDurationLabel').replace(/^\d+\.\s*/, '')}
+                {/* Right (Sticky): Session Summary & Start Card */}
+                <aside className="w-full lg:col-span-4 lg:sticky lg:top-6 rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/[0.06] shadow-sm p-6 space-y-5">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-50">
+                      {t('study.startSessionBtn')}
                     </h2>
-
-                    <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-white/[0.06]">
-                      {(
-                        [
-                          { id: '25' as const, label: t('study.durationPreset25') },
-                          { id: '50' as const, label: t('study.durationPreset50') },
-                          { id: 'custom' as const, label: t('study.durationCustom') },
-                        ]
-                      ).map((opt) => {
-                        const active = durationPreset === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setDurationPreset(opt.id)}
-                            className={`h-9 rounded-md text-xs sm:text-sm transition-all cursor-pointer ${
-                              active
-                                ? 'bg-white text-zinc-900 font-semibold shadow-xs dark:bg-zinc-800 dark:text-zinc-100'
-                                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 font-medium'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {durationPreset === 'custom' && (
-                      <div className="flex items-center gap-2.5 pt-1">
-                        <input
-                          type="number"
-                          min={1}
-                          max={180}
-                          value={customMinutes}
-                          onChange={(e) => setCustomMinutes(Number(e.target.value))}
-                          className="w-24 h-10 px-3 rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/60 dark:bg-zinc-950 text-sm font-mono tabular-nums text-text-primary text-right focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-500"
-                        />
-                        <span className="text-xs text-text-muted">
-                          {t('study.durationMinutesUnit')} (1–180)
-                        </span>
-                      </div>
-                    )}
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+                      {t('study.setupSubtitle')}
+                    </p>
                   </div>
 
-                  {/* Clean Session Preview */}
-                  <div className="pt-4 border-t border-zinc-200/70 dark:border-white/[0.06] space-y-3 text-sm">
+                  {/* Clean Session Summary */}
+                  <div className="pt-4 border-t border-slate-100 dark:border-white/[0.06] space-y-3.5 text-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-text-muted">
-                        {t('study.stepDurationLabel').replace(/^\d+\.\s*/, '')}
+                      <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                        <Target size={14} className="text-slate-400 dark:text-zinc-500 shrink-0" />
+                        <span>{t('study.stepGoalLabel').replace(/^\d+\.\s*/, '')}</span>
                       </span>
-                      <span className="text-sm font-mono font-semibold text-text-primary tabular-nums">
-                        {resolvedDurationMinutes} {t('study.durationMinutesUnit')}
+                      <span className="text-xs font-mono font-semibold text-slate-900 dark:text-zinc-100 tabular-nums">
+                        {tasks.length}
                       </span>
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-text-muted">
-                          {t('study.stepDocsLabel').replace(/^\d+\.\s*/, '')}
+                        <span className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                          <Clock size={14} className="text-slate-400 dark:text-zinc-500 shrink-0" />
+                          <span>{t('study.stepDocsLabel').replace(/^\d+\.\s*/, '')}</span>
                         </span>
-                        <span className="text-xs font-mono font-medium text-text-primary tabular-nums">
+                        <span className="text-xs font-mono font-semibold text-slate-900 dark:text-zinc-100 tabular-nums">
                           {selectedDocs.length}
                         </span>
                       </div>
                       {selectedDocs.length > 0 && (
-                        <ul className="space-y-1 pt-0.5">
+                        <ul className="space-y-1.5 pt-0.5 pl-1">
                           {selectedDocs.slice(0, 3).map((doc) => (
                             <li
                               key={doc.id}
-                              className="flex items-center gap-1.5 text-xs text-text-secondary truncate"
+                              className="flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300 truncate"
                             >
                               <FileTypeVisual fileType={doc.fileType} size="sm" />
                               <span className="truncate">{doc.title}</span>
                             </li>
                           ))}
                           {selectedDocs.length > 3 && (
-                            <li className="text-[11px] text-text-muted pl-4">
+                            <li className="text-[11px] text-slate-400 dark:text-zinc-500 pl-6">
                               +{selectedDocs.length - 3}
                             </li>
                           )}
@@ -2542,11 +2117,13 @@ function StudySpacePageContent() {
                       )}
                     </div>
 
-                    <div className="pt-2 border-t border-zinc-200/60 dark:border-white/[0.05] flex items-center gap-2 text-xs text-text-secondary">
+                    <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
                       <Flame
-                        size={13}
+                        size={14}
                         className={
-                          studyStats?.today_completed ? 'text-amber-500 shrink-0' : 'text-zinc-400 shrink-0'
+                          studyStats?.today_completed
+                            ? 'text-amber-500 shrink-0'
+                            : 'text-slate-400 dark:text-zinc-500 shrink-0'
                         }
                       />
                       <span className="truncate">
@@ -2563,13 +2140,13 @@ function StudySpacePageContent() {
                     </div>
                   </div>
 
-                  {/* Neutral Primary Start CTA */}
+                  {/* Primary Obsidian Start CTA */}
                   <button
                     type="button"
                     onClick={handleStartSession}
-                    className="w-full h-11 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-sm sm:text-base font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full h-11 rounded-xl bg-gradient-to-b from-slate-800 to-slate-950 hover:from-slate-700 hover:to-slate-900 text-white border border-slate-800/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_4px_12px_rgba(15,23,42,0.16)] active:scale-[0.98] dark:from-white dark:to-slate-100 dark:hover:from-slate-50 dark:hover:to-slate-200 dark:text-slate-950 dark:border-white/80 text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
                   >
-                    <Play size={16} />
+                    <Play size={15} />
                     <span>{t('study.startSessionBtn')}</span>
                   </button>
                 </aside>

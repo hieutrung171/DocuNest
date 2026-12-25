@@ -1,9 +1,20 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import type { User } from '@/types';
 import { authApi } from '@/lib/api';
+
+const USER_STUDY_ROUTE_PREFIXES = [
+  '/dashboard',
+  '/study',
+  '/mock-exam',
+  '/chat',
+  '/notes',
+  '/shared',
+  '/summaries',
+  '/documents',
+];
 
 interface AuthContextType {
   user: User | null;
@@ -20,6 +31,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const router = useRouter();
+  const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -49,6 +61,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
+
+  // Strict role separation: keep admins inside /admin away from standard student study routes
+  useEffect(() => {
+    if (isLoading || !user || user.role !== 'admin' || !pathname) return;
+    const isUserStudyRoute = USER_STUDY_ROUTE_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    );
+    if (isUserStudyRoute) {
+      router.replace('/admin');
+    }
+  }, [isLoading, user, pathname, router]);
 
   const login = async (identifier: string, pass: string): Promise<User> => {
     setIsLoading(true);

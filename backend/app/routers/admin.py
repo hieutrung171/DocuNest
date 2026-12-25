@@ -182,10 +182,10 @@ def update_user_status(
 
     root_admin_id = _get_root_admin_id(db)
     target_is_root = _is_root_admin(target, root_admin_id)
-    if target_is_root and not data.is_active:
+    if (target_is_root or target.role == "admin") and not data.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không thể khóa tài khoản Admin gốc của hệ thống.",
+            detail="Không thể khóa tài khoản quản trị viên.",
         )
 
     target.is_active = data.is_active
@@ -214,43 +214,9 @@ def update_user_role(
     current_admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> AdminUserItem:
-    if user_id == current_admin.id and data.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không thể tự hạ quyền quản trị của chính mình.",
-        )
-
-    target = db.get(User, user_id)
-    if target is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy người dùng.",
-        )
-
-    root_admin_id = _get_root_admin_id(db)
-    target_is_root = _is_root_admin(target, root_admin_id)
-    if target_is_root and data.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Không thể hạ quyền tài khoản Admin gốc của hệ thống.",
-        )
-
-    target.role = data.role
-    db.add(target)
-    db.commit()
-    db.refresh(target)
-
-    subject_count = (
-        db.scalar(select(func.count(Subject.id)).where(Subject.user_id == target.id)) or 0
-    )
-    document_count = (
-        db.scalar(select(func.count(Document.id)).where(Document.user_id == target.id)) or 0
-    )
-    return _build_admin_user_item(
-        target,
-        subject_count=subject_count,
-        document_count=document_count,
-        is_root_admin=target_is_root,
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Hệ thống không cho phép cấp hoặc hạ quyền quản trị viên.",
     )
 
 
