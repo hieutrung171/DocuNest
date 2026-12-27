@@ -24,8 +24,25 @@ class Settings(BaseSettings):
     google_client_secret: str | None = None
     google_redirect_uri: str = "http://localhost:8000/auth/google/callback"
     frontend_url: str = "http://localhost:3000"
+    cors_origins: str = (
+        "http://localhost:3000,"
+        "http://127.0.0.1:3000,"
+        "https://docunest.id.vn,"
+        "https://www.docunest.id.vn,"
+        "https://docunest-one.vercel.app"
+    )
     upload_dir: Path = BACKEND_DIR / "uploads"
     chroma_db_dir: Path = BACKEND_DIR / "chroma_db"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        if isinstance(value, str):
+            if value.startswith("postgres://"):
+                return "postgresql+psycopg://" + value[len("postgres://") :]
+            if value.startswith("postgresql://"):
+                return "postgresql+psycopg://" + value[len("postgresql://") :]
+        return value
 
     @field_validator("upload_dir", "chroma_db_dir", mode="after")
     @classmethod
@@ -33,6 +50,14 @@ class Settings(BaseSettings):
         if not value.is_absolute():
             return (BACKEND_DIR / value).resolve()
         return value
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        origins = [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+        fe = self.frontend_url.strip().rstrip("/")
+        if fe and fe not in origins:
+            origins.append(fe)
+        return origins
 
     @property
     def effective_jwt_secret(self) -> str:
