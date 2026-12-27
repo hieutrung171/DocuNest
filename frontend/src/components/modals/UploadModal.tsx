@@ -9,9 +9,12 @@ import {
   Clock,
   CheckCircle2,
   Plus,
+  FolderPlus,
+  Loader2,
 } from 'lucide-react';
 import type { Subject, Document } from '@/types';
-import { documentsApi } from '@/lib/api';
+import { documentsApi, subjectsApi } from '@/lib/api';
+import { SUBJECT_PALETTE } from '@/lib/subjectColors';
 import { useLanguage } from '@/contexts/LanguageContext';
 
 interface UploadModalProps {
@@ -22,6 +25,7 @@ interface UploadModalProps {
   initialFile?: File | null;
   initialFiles?: File[];
   onUploadSuccess: (newDocument: Document) => void;
+  onSubjectCreated?: (newSubject: Subject) => void;
 }
 
 type FileUploadStatus = 'pending' | 'uploading' | 'done' | 'error';
@@ -44,6 +48,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   initialFile = null,
   initialFiles = [],
   onUploadSuccess,
+  onSubjectCreated,
 }) => {
   const { t, lang } = useLanguage();
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
@@ -51,6 +56,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       ? initialSubjectId
       : subjects[0]?.id || ''
   );
+  const [localSubjects, setLocalSubjects] = useState<Subject[]>(subjects);
+  const [showCreateSubject, setShowCreateSubject] = useState(false);
+  const [newSubjectTitle, setNewSubjectTitle] = useState('');
+  const [newSubjectColor, setNewSubjectColor] = useState<string>(SUBJECT_PALETTE[0]);
+  const [isCreatingSubject, setIsCreatingSubject] = useState(false);
   const [queuedFiles, setQueuedFiles] = useState<QueuedFile[]>([]);
   const [documentTitle, setDocumentTitle] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -60,6 +70,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [completedCount, setCompletedCount] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Sync localSubjects with parent prop
+  useEffect(() => {
+    setLocalSubjects(subjects);
+  }, [subjects]);
 
   // Sync selectedSubjectId when modal opens
   useEffect(() => {
@@ -74,8 +89,43 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       setSelectedSubjectId((prev) =>
         subjects.some((s) => s.id === prev) ? prev : subjects[0].id
       );
+    } else {
+      setSelectedSubjectId('');
     }
   }, [isOpen, initialSubjectId, subjects]);
+
+  const handleQuickCreateSubject = async () => {
+    const trimmed = newSubjectTitle.trim();
+    if (!trimmed) {
+      setErrorMsg(t('subjects.nameRequired'));
+      return;
+    }
+    setErrorMsg(null);
+    setIsCreatingSubject(true);
+    try {
+      const created = await subjectsApi.create({
+        title: trimmed,
+        color_hex: newSubjectColor,
+      });
+      setLocalSubjects((prev) =>
+        prev.some((s) => s.id === created.id) ? prev : [created, ...prev]
+      );
+      setSelectedSubjectId(created.id);
+      setNewSubjectTitle('');
+      setShowCreateSubject(false);
+      onSubjectCreated?.(created);
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : lang === 'en'
+            ? 'Could not create subject. Please try again.'
+            : 'Không thể tạo môn học. Vui lòng thử lại.'
+      );
+    } finally {
+      setIsCreatingSubject(false);
+    }
+  };
 
   const addFilesToQueue = (files: File[]) => {
     setErrorMsg(null);
@@ -191,6 +241,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     setIsUploading(false);
     setCompletedCount(0);
     setErrorMsg(null);
+    setShowCreateSubject(false);
+    setNewSubjectTitle('');
     onClose();
   };
 
@@ -302,22 +354,116 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             </div>
           )}
 
-          {/* Subject Selection */}
-          <div className="form-input-group">
-            <label className="form-label">{t('documents.selectSubject')}</label>
-            <select
-              value={selectedSubjectId}
-              onChange={(e) => setSelectedSubjectId(e.target.value)}
-              disabled={isUploading}
-              className="form-input text-xs cursor-pointer font-medium"
-            >
-              {subjects.map((sub) => (
-                <option key={sub.id} value={sub.id}>
-                  {sub.code ? `[${sub.code}] ` : ''}
-                  {sub.title}
-                </option>
-              ))}
-            </select>
+          {/* Subject Selection + Inline Quick Create */}
+          <div className="form-input-group space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="form-label mb-0">{t('documents.selectSubject')}</label>
+              {localSubjects.length > 0 && !isUploading && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setShowCreateSubject((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 cursor-pointer transition-colors"
+                >
+                  <FolderPlus size={13} />
+                  <span>
+                    {showCreateSubject
+                      ? t('common.cancel')
+                      : lang === 'en'
+                        ? 'New subject'
+                        : 'Tạo môn mới'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {localSubjects.length > 0 && (
+              <select
+                value={selectedSubjectId}
+                onChange={(e) => setSelectedSubjectId(e.target.value)}
+                disabled={isUploading}
+                className="w-full h-10 px-3 rounded-xl bg-slate-50/70 dark:bg-zinc-800/60 border border-slate-200/80 dark:border-zinc-700 text-xs font-medium text-slate-800 dark:text-zinc-100 focus:outline-none focus:bg-white dark:focus:bg-zinc-900 focus:border-sky-400 focus:ring-4 focus:ring-sky-500/10 cursor-pointer transition"
+              >
+                {localSubjects.map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.code ? `[${sub.code}] ` : ''}
+                    {sub.title}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {(localSubjects.length === 0 || showCreateSubject) && (
+              <div className="rounded-xl border border-slate-200/80 dark:border-zinc-700/80 bg-slate-50/80 dark:bg-zinc-800/50 p-3.5 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-zinc-300">
+                  <FolderPlus size={14} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                  <span>
+                    {localSubjects.length === 0
+                      ? lang === 'en'
+                        ? 'No subjects yet — create one right here to upload:'
+                        : 'Chưa có môn học nào — tạo nhanh ngay tại đây để tải lên:'
+                      : lang === 'en'
+                        ? 'Quick create a new subject:'
+                        : 'Tạo nhanh môn học mới:'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newSubjectTitle}
+                    onChange={(e) => setNewSubjectTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleQuickCreateSubject();
+                      }
+                    }}
+                    disabled={isCreatingSubject || isUploading}
+                    placeholder={t('subjects.namePlaceholder')}
+                    className="flex-1 h-9 px-3 rounded-lg bg-white dark:bg-zinc-900 border border-slate-200/90 dark:border-zinc-700 text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-400 focus:ring-4 focus:ring-sky-500/10 transition"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickCreateSubject()}
+                    disabled={isCreatingSubject || !newSubjectTitle.trim() || isUploading}
+                    className="h-9 px-3.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-40 transition"
+                  >
+                    {isCreatingSubject ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Plus size={13} />
+                    )}
+                    <span>{t('subjects.createButton')}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    {t('subjects.colorLabel')}:
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {SUBJECT_PALETTE.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setNewSubjectColor(hex)}
+                        disabled={isCreatingSubject}
+                        className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                          newSubjectColor === hex
+                            ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-zinc-900 scale-110'
+                            : 'opacity-75 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                        aria-label={hex}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Hidden Multi-file Input */}
@@ -339,17 +485,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all duration-fast flex flex-col items-center justify-center gap-2.5 ${
                 isDragging
-                  ? 'border-cta bg-cta-subtle'
-                  : 'border-border-default hover:border-primary-400 bg-canvas/60'
+                  ? 'border-sky-500 bg-sky-50/70 dark:bg-sky-500/10'
+                  : 'border-slate-200 dark:border-zinc-700 hover:border-sky-400 dark:hover:border-sky-500/60 bg-slate-50/50 dark:bg-zinc-800/30'
               }`}
             >
-              <div className="w-12 h-12 rounded-full bg-primary-subtle text-primary flex items-center justify-center">
-                <UploadCloud size={24} />
+              <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                <UploadCloud size={22} />
               </div>
-              <div className="text-xs font-semibold text-text-primary">
+              <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
                 {t('documents.dropzoneText')}
               </div>
-              <p className="text-[11px] text-text-muted">
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                 {t('documents.dropzoneHint')}
               </p>
             </div>
@@ -491,15 +637,15 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             type="button"
             onClick={handleResetAndClose}
             disabled={isUploading}
-            className="btn btn-secondary text-xs cursor-pointer"
+            className="h-9 px-4 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-40 transition"
           >
             {t('common.cancel')}
           </button>
           <button
             type="button"
             onClick={handleStartUpload}
-            disabled={queuedFiles.length === 0 || isUploading}
-            className="btn btn-cta text-xs cursor-pointer inline-flex items-center gap-1.5"
+            disabled={queuedFiles.length === 0 || !selectedSubjectId || isUploading}
+            className="h-9 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40 transition"
           >
             {isUploading ? (
               <>

@@ -865,6 +865,12 @@ export default function DashboardPage() {
         initialFile={droppedFile}
         initialFiles={droppedFiles}
         onUploadSuccess={handleUploadSuccess}
+        onSubjectCreated={(newSub) => {
+          setSubjects((prev) =>
+            prev.some((s) => s.id === newSub.id) ? prev : [newSub, ...prev]
+          );
+          showToast(t('subjects.createSuccess', { title: newSub.title }), 'success');
+        }}
       />
 
       <CreateSubjectModal
