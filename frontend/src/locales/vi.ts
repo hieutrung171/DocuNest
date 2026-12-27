@@ -319,7 +319,6 @@ export const vi = {
     statSubjects: 'Môn học',
     statDocuments: 'Tài liệu',
     statQuizzes: 'Câu hỏi Quiz',
-    statFlashcards: 'Flashcard',
     quickOpen: 'Mở học',
     quickSummary: 'Tóm tắt',
     quickChat: 'Hỏi AI',
@@ -420,7 +419,6 @@ export const vi = {
     tabSummary: 'Tóm tắt',
     tabChat: 'Hỏi đáp',
     tabQuiz: 'Trắc nghiệm',
-    tabFlashcard: 'Flashcard',
     readOnlyMode: 'Chỉ đọc',
     splitMode: 'Chia đôi',
     aiFocusMode: 'Tập trung AI',
@@ -892,7 +890,7 @@ export const vi = {
     // Workspace shared banner & viewer lock
     sharedByBanner: 'Được chia sẻ bởi @{username}',
     viewerLockedTitle: 'Quyền Chỉ xem',
-    viewerLockedDesc: 'Tài liệu này đang được chia sẻ ở chế độ Chỉ xem. Hãy nhờ @{username} cấp quyền "Học cùng" để tạo Quiz, Flashcard hoặc Hỏi đáp AI.',
+    viewerLockedDesc: 'Tài liệu này đang được chia sẻ ở chế độ Chỉ xem. Hãy nhờ @{username} cấp quyền "Học cùng" để tạo Tóm tắt, Ghi chú hoặc Hỏi đáp AI.',
     viewerReadOnlySummary: 'Bạn đang xem ở chế độ Chỉ xem — chỉ chủ sở hữu hoặc quyền Học cùng mới có thể tạo lại tóm tắt.',
   },
 
@@ -906,8 +904,6 @@ export const vi = {
     statDocumentsDesc: 'PDF, slide và giáo trình',
     statMockExams: 'Bài thi thử đã làm',
     statMockExamsDesc: 'Lượt thi đã hoàn thành',
-    statQuizFlashcard: 'Quiz & Flashcard',
-    statQuizFlashcardDesc: 'Bộ câu hỏi ôn tập đã tạo',
     accountDetailsTitle: 'Thông tin tài khoản',
     accountDetailsDesc: 'Cập nhật tên hiển thị và username dùng để chia sẻ tài liệu.',
     avatarTitle: 'Ảnh đại diện',

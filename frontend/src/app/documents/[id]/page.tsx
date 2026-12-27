@@ -8,7 +8,6 @@ import {
   Sparkles,
   MessageSquare,
   HelpCircle,
-  Layers,
   Download,
   AlertCircle,
   X,
@@ -32,7 +31,6 @@ import type {
   Summary,
   ChatMessage,
   QuizQuestion,
-  Flashcard,
   QuizDifficulty,
 } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -44,12 +42,11 @@ import { DocumentViewer } from '@/components/document-workspace/DocumentViewer';
 import { SummaryTab } from '@/components/document-workspace/SummaryTab';
 import { ChatRagTab } from '@/components/document-workspace/ChatRagTab';
 import { QuizTab } from '@/components/document-workspace/QuizTab';
-import { FlashcardTab } from '@/components/document-workspace/FlashcardTab';
 import { QuickNotesTab } from '@/components/study/QuickNotesTab';
 import { DocumentViewerSkeleton } from '@/components/document-workspace/WorkspaceSkeletons';
 import { ShareDocumentModal } from '@/components/modals/ShareDocumentModal';
 
-type ActiveTab = 'summary' | 'chat' | 'quiz' | 'flashcards' | 'notes';
+type ActiveTab = 'summary' | 'chat' | 'quiz' | 'notes';
 type MobileViewMode = 'viewer' | 'ai';
 type DesktopLayoutMode = 'split' | 'viewer' | 'ai';
 
@@ -75,7 +72,7 @@ export default function DocumentWorkspacePage({
   const { showToast } = useToast();
 
   const initialTabParam = searchParams.get('tab') as ActiveTab | null;
-  const validTabs: ActiveTab[] = ['summary', 'chat', 'quiz', 'flashcards', 'notes'];
+  const validTabs: ActiveTab[] = ['summary', 'chat', 'quiz', 'notes'];
   const isCleanFileViewer = !initialTabParam || !validTabs.includes(initialTabParam);
   const [cleanViewMode, setCleanViewMode] = useState<'file' | 'text'>('file');
   const [activeTab, setActiveTab] = useState<ActiveTab>(
@@ -123,9 +120,6 @@ export default function DocumentWorkspacePage({
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
   const [isQuizLoading, setIsQuizLoading] = useState(false);
 
-  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
-  const [isFlashcardLoading, setIsFlashcardLoading] = useState(false);
-
   const [aiError, setAiError] = useState<string | null>(null);
   const [isOcrLoading, setIsOcrLoading] = useState(false);
   const [targetPage, setTargetPage] = useState<number | undefined>(undefined);
@@ -160,17 +154,15 @@ export default function DocumentWorkspacePage({
           setActiveTab('summary');
         }
 
-        const [sumRes, quizRes, cardRes, chatRes] = await Promise.all([
+        const [sumRes, quizRes, chatRes] = await Promise.all([
           aiApi.getDocumentSummary(documentId).catch(() => null),
           aiApi.listQuizzes({ documentId }).catch(() => []),
-          aiApi.listFlashcards(documentId).catch(() => []),
           aiApi.listChatMessages({ documentId }).catch(() => []),
         ]);
 
         if (!isMounted) return;
         setSummary(sumRes);
         setQuizQuestions(quizRes);
-        setFlashcards(cardRes);
         setMessages(chatRes);
       } catch (err: unknown) {
         if (!isMounted) return;
@@ -389,55 +381,11 @@ export default function DocumentWorkspacePage({
     }
   };
 
-  // 4. Flashcard generation & rating
-  const handleGenerateFlashcards = async () => {
-    if (!document) return;
-    setAiError(null);
-    try {
-      setIsFlashcardLoading(true);
-      const generated = await aiApi.generateFlashcards(document.id, 8);
-      setFlashcards((prev) => [...generated, ...prev]);
-    } catch (err: unknown) {
-      setAiError(err instanceof Error ? err.message : 'Không thể tạo bộ Flashcard.');
-    } finally {
-      setIsFlashcardLoading(false);
-    }
-  };
-
-  const handleRateFlashcard = async (
-    cardId: string,
-    rating: 'again' | 'good' | 'easy'
-  ) => {
-    try {
-      const updated = await aiApi.rateFlashcard(cardId, rating);
-      setFlashcards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    } catch {
-      // Non-blocking
-    }
-  };
-
   // Text selection quick actions
   const handleAskAIFromSelection = (selectedText: string) => {
     setActiveTab('chat');
     setMobileView('ai');
     handleSendChatMessage(`Giải thích chi tiết đoạn trích sau trong tài liệu: "${selectedText}"`);
-  };
-
-  const handleCreateFlashcardFromSelection = async (selectedText: string) => {
-    if (!document) return;
-    setActiveTab('flashcards');
-    setMobileView('ai');
-    setAiError(null);
-    try {
-      const created = await aiApi.createManualFlashcard(
-        document.id,
-        `Ý nghĩa / giải thích đoạn trích: "${selectedText.slice(0, 140)}"`,
-        selectedText
-      );
-      setFlashcards((prev) => [created, ...prev]);
-    } catch (err: unknown) {
-      setAiError(err instanceof Error ? err.message : 'Không thể tạo flashcard.');
-    }
   };
 
   if (isAuthLoading || !user) {
@@ -567,7 +515,6 @@ export default function DocumentWorkspacePage({
               controlledViewMode={cleanViewMode}
               disableSelectionMenu
               onAskAIFromSelection={() => {}}
-              onCreateFlashcardFromSelection={() => {}}
             />
           )}
         </main>
@@ -768,13 +715,6 @@ export default function DocumentWorkspacePage({
                 }
                 handleAskAIFromSelection(text);
               }}
-              onCreateFlashcardFromSelection={(text) => {
-                if (accessRole === 'viewer') {
-                  showToast(t('share.viewerLockedTitle'), 'info');
-                  return;
-                }
-                handleCreateFlashcardFromSelection(text);
-              }}
             />
           )}
         </div>
@@ -858,24 +798,6 @@ export default function DocumentWorkspacePage({
 
             <button
               type="button"
-              onClick={() => setActiveTab('flashcards')}
-              className={`px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0 ${
-                activeTab === 'flashcards'
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-text-secondary hover:text-text-primary'
-              } ${accessRole === 'viewer' ? 'opacity-65' : ''}`}
-            >
-              {accessRole === 'viewer' ? <Lock size={12} /> : <Layers size={14} />}
-              <span>{t('documents.tabFlashcard')}</span>
-              {accessRole !== 'viewer' && flashcards.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-canvas text-text-muted">
-                  {flashcards.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
               onClick={() => setActiveTab('notes')}
               className={`px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer shrink-0 ${
                 activeTab === 'notes'
@@ -952,15 +874,6 @@ export default function DocumentWorkspacePage({
                     isLoading={isQuizLoading}
                     onGenerateQuiz={handleGenerateQuiz}
                     onJumpToPage={handleJumpToPage}
-                  />
-                )}
-
-                {activeTab === 'flashcards' && (
-                  <FlashcardTab
-                    flashcards={flashcards}
-                    isLoading={isFlashcardLoading}
-                    onGenerateFlashcards={handleGenerateFlashcards}
-                    onRateCard={handleRateFlashcard}
                   />
                 )}
               </>

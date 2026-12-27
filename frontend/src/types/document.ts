@@ -10,7 +10,7 @@ export type DocumentAIStatus =
   | 'extracting'  // Đang trích xuất nội dung văn bản / OCR
   | 'summarizing' // Đang tạo tóm tắt AI
   | 'embedding'   // Đang tạo vector embedding & chunking
-  | 'ready'       // Đã xử lý hoàn tất, sẵn sàng cho RAG Chat, Quiz, Flashcard
+  | 'ready'       // Đã xử lý hoàn tất, sẵn sàng cho RAG Chat, Tóm tắt, Thi thử
   | 'error';      // Gặp lỗi trong quá trình xử lý
 
 export interface DocumentMetadata {

@@ -75,7 +75,6 @@ class UserStatsResponse(BaseModel):
     total_subjects: int = 0
     total_documents: int = 0
     total_quizzes: int = 0
-    total_flashcards: int = 0
     total_mock_exams: int = 0
 
 

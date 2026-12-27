@@ -44,40 +44,6 @@ class QuizQuestionResponse(BaseModel):
     created_at: datetime
 
 
-class GenerateFlashcardsRequest(BaseModel):
-    count: int = Field(default=8, ge=1, le=20)
-
-
-class CreateManualFlashcardRequest(BaseModel):
-    front_content: str = Field(min_length=1, max_length=1000)
-    back_content: str = Field(min_length=1, max_length=2000)
-    hint: str | None = Field(default=None, max_length=500)
-
-
-class RateFlashcardRequest(BaseModel):
-    rating: Literal["again", "good", "easy"]
-
-
-class FlashcardResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    user_id: str
-    document_id: str
-    subject_id: str
-    front_content: str
-    back_content: str
-    hint: str | None = None
-    mastery_level: str
-    ease_factor: float
-    interval_days: int
-    repetitions: int
-    next_review_date: datetime
-    last_reviewed_at: datetime | None = None
-    created_at: datetime
-    updated_at: datetime
-
-
 class ChatSessionCreate(BaseModel):
     title: str | None = Field(default=None, max_length=255)
     subject_id: str | None = None

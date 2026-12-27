@@ -319,7 +319,6 @@ export const en = {
     statSubjects: 'Subjects',
     statDocuments: 'Documents',
     statQuizzes: 'Quiz Questions',
-    statFlashcards: 'Flashcards',
     quickOpen: 'Study',
     quickSummary: 'Summary',
     quickChat: 'Ask AI',
@@ -420,7 +419,6 @@ export const en = {
     tabSummary: 'Summary',
     tabChat: 'Q&A',
     tabQuiz: 'Quiz',
-    tabFlashcard: 'Flashcards',
     readOnlyMode: 'Reader',
     splitMode: 'Split',
     aiFocusMode: 'AI Focus',
@@ -892,7 +890,7 @@ export const en = {
     // Workspace shared banner & viewer lock
     sharedByBanner: 'Shared by @{username}',
     viewerLockedTitle: 'View-only access',
-    viewerLockedDesc: 'This document is shared in View-only mode. Ask @{username} for "Study together" access to generate Quizzes, Flashcards, or ask AI Q&A.',
+    viewerLockedDesc: 'This document is shared in View-only mode. Ask @{username} for "Study together" access to generate Summaries, Notes, or ask AI Q&A.',
     viewerReadOnlySummary: 'You have View-only access — only the owner or Study together members can regenerate summaries.',
   },
 
@@ -906,8 +904,6 @@ export const en = {
     statDocumentsDesc: 'PDFs, slides, and notes',
     statMockExams: 'Mock exams completed',
     statMockExamsDesc: 'Completed attempts',
-    statQuizFlashcard: 'Quizzes & Flashcards',
-    statQuizFlashcardDesc: 'Study items generated',
     accountDetailsTitle: 'Account details',
     accountDetailsDesc: 'Update your display name and @username used for sharing materials.',
     avatarTitle: 'Profile photo',

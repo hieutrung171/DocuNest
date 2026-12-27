@@ -76,7 +76,6 @@ export interface UserStats {
   total_subjects: number;
   total_documents: number;
   total_quizzes: number;
-  total_flashcards: number;
   total_mock_exams?: number;
 }
 

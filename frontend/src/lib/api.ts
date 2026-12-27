@@ -29,7 +29,6 @@ import type {
   MockExamAttemptSummary,
   MockExamAttemptDetail,
   MockExamQuestion,
-  Flashcard,
   ChatMessage,
   ChatSession,
   Citation,
@@ -174,7 +173,6 @@ export function normalizeSubject(sub: Subject): Subject {
     total_documents: sub.total_documents ?? sub.totalDocuments ?? 0,
     totalDocuments: sub.total_documents ?? sub.totalDocuments ?? 0,
     totalQuizzes: sub.totalQuizzes ?? 0,
-    totalFlashcards: sub.totalFlashcards ?? 0,
     status: sub.status ?? 'active',
   };
 }
@@ -735,7 +733,7 @@ export const documentsApi = {
 };
 
 // -------------------------------------------------------------
-// AI Workspace Endpoints (Summary, Quiz, Flashcard, RAG Chat)
+// AI Workspace Endpoints (Summary, Mock Exam, RAG Chat)
 // -------------------------------------------------------------
 interface BackendSummary {
   id: string;
@@ -766,24 +764,6 @@ interface BackendQuizQuestion {
   reference_page?: number | null;
   tags: string[];
   created_at: string;
-}
-
-interface BackendFlashcard {
-  id: string;
-  user_id: string;
-  document_id: string;
-  subject_id: string;
-  front_content: string;
-  back_content: string;
-  hint?: string | null;
-  mastery_level: 'new' | 'learning' | 'reviewing' | 'mastered';
-  ease_factor: number;
-  interval_days: number;
-  repetitions: number;
-  next_review_date: string;
-  last_reviewed_at?: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 interface BackendChatSession {
@@ -849,25 +829,6 @@ function normalizeQuiz(raw: BackendQuizQuestion): QuizQuestion {
     referencePage: raw.reference_page || undefined,
     tags: raw.tags || [],
     createdAt: raw.created_at,
-  };
-}
-
-function normalizeFlashcard(raw: BackendFlashcard): Flashcard {
-  return {
-    id: raw.id,
-    documentId: raw.document_id,
-    subjectId: raw.subject_id,
-    frontContent: raw.front_content,
-    backContent: raw.back_content,
-    hint: raw.hint || undefined,
-    masteryLevel: raw.mastery_level || 'new',
-    easeFactor: raw.ease_factor ?? 2.5,
-    intervalDays: raw.interval_days ?? 1,
-    repetitions: raw.repetitions ?? 0,
-    nextReviewDate: raw.next_review_date,
-    lastReviewedAt: raw.last_reviewed_at || undefined,
-    createdAt: raw.created_at,
-    updatedAt: raw.updated_at,
   };
 }
 
@@ -962,56 +923,6 @@ export const aiApi = {
       }
     );
     return Array.isArray(list) ? list.map(normalizeQuiz) : [];
-  },
-
-  async listFlashcards(documentId: string): Promise<Flashcard[]> {
-    const list = await apiFetch<BackendFlashcard[]>(
-      `/ai/documents/${documentId}/flashcards`,
-      { method: 'GET' }
-    );
-    return Array.isArray(list) ? list.map(normalizeFlashcard) : [];
-  },
-
-  async generateFlashcards(documentId: string, count = 8): Promise<Flashcard[]> {
-    const list = await apiFetch<BackendFlashcard[]>(
-      `/ai/documents/${documentId}/flashcards`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ count }),
-      }
-    );
-    return Array.isArray(list) ? list.map(normalizeFlashcard) : [];
-  },
-
-  async createManualFlashcard(
-    documentId: string,
-    frontContent: string,
-    backContent: string,
-    hint?: string
-  ): Promise<Flashcard> {
-    const raw = await apiFetch<BackendFlashcard>(
-      `/ai/documents/${documentId}/flashcards/manual`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          front_content: frontContent,
-          back_content: backContent,
-          hint: hint || null,
-        }),
-      }
-    );
-    return normalizeFlashcard(raw);
-  },
-
-  async rateFlashcard(
-    cardId: string,
-    rating: 'again' | 'good' | 'easy'
-  ): Promise<Flashcard> {
-    const raw = await apiFetch<BackendFlashcard>(`/ai/flashcards/${cardId}/rate`, {
-      method: 'PATCH',
-      body: JSON.stringify({ rating }),
-    });
-    return normalizeFlashcard(raw);
   },
 
   async listChatMessages(params?: {

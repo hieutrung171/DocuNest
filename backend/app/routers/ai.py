@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.ai_content import ChatMessage, ChatSession, Flashcard, QuizQuestion, Summary
+from app.models.ai_content import ChatMessage, ChatSession, QuizQuestion, Summary
 from app.models.document import Document
 from app.models.document_share import DocumentShare
 from app.models.mock_exam_attempt import MockExamAttempt
@@ -22,11 +22,8 @@ from app.schemas.ai import (
     ChatRequest,
     ChatSessionCreate,
     ChatSessionResponse,
-    CreateManualFlashcardRequest,
     ExplainTopicRequest,
     ExplainTopicResponse,
-    FlashcardResponse,
-    GenerateFlashcardsRequest,
     GenerateMockExamRequest,
     GenerateQuizRequest,
     MockExamAttemptCreate,
@@ -35,13 +32,11 @@ from app.schemas.ai import (
     MockExamQuestionItem,
     MockExamResponse,
     QuizQuestionResponse,
-    RateFlashcardRequest,
     SuggestedSubjectInfo,
     SummaryResponse,
 )
 from app.services.ai_service import (
     explain_topic_in_document,
-    generate_flashcards,
     generate_general_knowledge_answer,
     generate_mock_exam,
     generate_quiz,
@@ -383,149 +378,7 @@ def create_document_quizzes(
 
 
 # ==============================================================================
-# 3. FLASHCARDS
-# ==============================================================================
-@router.get("/documents/{document_id}/flashcards", response_model=list[FlashcardResponse])
-def list_document_flashcards(
-    document_id: str,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[Flashcard]:
-    _get_accessible_document(db, document_id, current_user.id)
-    return list(
-        db.scalars(
-            select(Flashcard)
-            .where(
-                Flashcard.document_id == document_id,
-                Flashcard.user_id == current_user.id,
-            )
-            .order_by(Flashcard.created_at.desc())
-        )
-    )
-
-
-@router.post(
-    "/documents/{document_id}/flashcards",
-    response_model=list[FlashcardResponse],
-    status_code=status.HTTP_201_CREATED,
-)
-def create_document_flashcards(
-    document_id: str,
-    data: GenerateFlashcardsRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[Flashcard]:
-    doc, _ = _get_accessible_document(
-        db, document_id, current_user.id, require_learner=True
-    )
-    text = _ensure_document_text(doc)
-
-    generated_cards = generate_flashcards(
-        title=doc.title,
-        extracted_text=text,
-        count=data.count,
-        preferences=current_user.preferences,
-    )
-    if not generated_cards:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="AI không thể sinh flashcard từ tài liệu này.",
-        )
-
-    created: list[Flashcard] = []
-    for c in generated_cards:
-        card = Flashcard(
-            user_id=current_user.id,
-            document_id=doc.id,
-            subject_id=doc.subject_id,
-            front_content=c["front_content"],
-            back_content=c["back_content"],
-            hint=c.get("hint"),
-        )
-        db.add(card)
-        created.append(card)
-
-    db.commit()
-    for card in created:
-        db.refresh(card)
-    return created
-
-
-@router.post(
-    "/documents/{document_id}/flashcards/manual",
-    response_model=FlashcardResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_manual_flashcard(
-    document_id: str,
-    data: CreateManualFlashcardRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> Flashcard:
-    doc, _ = _get_accessible_document(
-        db, document_id, current_user.id, require_learner=True
-    )
-    card = Flashcard(
-        user_id=current_user.id,
-        document_id=doc.id,
-        subject_id=doc.subject_id,
-        front_content=data.front_content.strip(),
-        back_content=data.back_content.strip(),
-        hint=data.hint.strip() if data.hint else None,
-    )
-    db.add(card)
-    db.commit()
-    db.refresh(card)
-    return card
-
-
-@router.patch("/flashcards/{card_id}/rate", response_model=FlashcardResponse)
-def rate_flashcard(
-    card_id: str,
-    data: RateFlashcardRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> Flashcard:
-    card = db.scalar(
-        select(Flashcard).where(
-            Flashcard.id == card_id,
-            Flashcard.user_id == current_user.id,
-        )
-    )
-    if card is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy flashcard",
-        )
-
-    now = datetime.now(timezone.utc)
-    if data.rating == "again":
-        card.repetitions = 0
-        card.interval_days = 1
-        card.mastery_level = "learning"
-        card.ease_factor = max(1.3, card.ease_factor - 0.2)
-    elif data.rating == "good":
-        card.repetitions += 1
-        card.interval_days = (
-            1 if card.repetitions == 1 else max(2, int(round(card.interval_days * card.ease_factor)))
-        )
-        card.mastery_level = "reviewing" if card.repetitions < 3 else "mastered"
-    else:  # easy
-        card.repetitions += 1
-        card.ease_factor = min(3.0, card.ease_factor + 0.15)
-        card.interval_days = max(4, int(round(card.interval_days * card.ease_factor * 1.3)))
-        card.mastery_level = "mastered"
-
-    card.last_reviewed_at = now
-    card.next_review_date = now + timedelta(days=card.interval_days)
-    db.add(card)
-    db.commit()
-    db.refresh(card)
-    return card
-
-
-# ==============================================================================
-# 4. RAG CHAT
+# 3. RAG CHAT
 # ==============================================================================
 def _resolve_chat_conversation_id(
     user_id: str,

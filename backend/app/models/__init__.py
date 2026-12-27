@@ -1,4 +1,4 @@
-from app.models.ai_content import ChatMessage, ChatSession, Flashcard, QuizQuestion, Summary
+from app.models.ai_content import ChatMessage, ChatSession, QuizQuestion, Summary
 from app.models.document import Document
 from app.models.document_share import DocumentShare
 from app.models.mock_exam_attempt import MockExamAttempt
@@ -18,7 +18,6 @@ __all__ = [
     "StudySession",
     "Summary",
     "QuizQuestion",
-    "Flashcard",
     "ChatSession",
     "ChatMessage",
     "PasswordResetCode",

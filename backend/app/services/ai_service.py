@@ -306,52 +306,6 @@ Nội dung tài liệu:
         ) from exc
 
 
-def generate_flashcards(
-    title: str,
-    extracted_text: str,
-    count: int = 8,
-    preferences: dict[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    lang = _language_label(preferences)
-    clipped_text = _sample_document_text(extracted_text)
-
-    prompt = f"""Hãy tạo đúng {count} thẻ ghi nhớ (Flashcard) chất lượng cao bằng ngôn ngữ {lang} từ tài liệu sau để giúp sinh viên ôn tập theo phương pháp Spaced Repetition.
-Trả về DUY NHẤT một mảng JSON hợp lệ theo cấu trúc:
-[
-  {{
-    "frontContent": "Câu hỏi hoặc khái niệm ở mặt trước",
-    "backContent": "Câu trả lời hoặc định nghĩa ngắn gọn, chính xác ở mặt sau",
-    "hint": "Gợi ý ngắn (tùy chọn)"
-  }}
-]
-
-Tên tài liệu: {title}
-Nội dung tài liệu:
-{clipped_text}
-"""
-    try:
-        raw_text, _ = _call_gemini_with_fallback(prompt, expect_json=True)
-        parsed = _extract_json_block(raw_text)
-        if not isinstance(parsed, list):
-            raise ValueError("Phản hồi không phải danh sách flashcard")
-        return [
-            {
-                "front_content": str(c.get("frontContent", "")),
-                "back_content": str(c.get("backContent", "")),
-                "hint": str(c["hint"]) if c.get("hint") else None,
-            }
-            for c in parsed[:count]
-            if isinstance(c, dict) and c.get("frontContent") and c.get("backContent")
-        ]
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Lỗi khi gọi Gemini tạo Flashcard: {exc}",
-        ) from exc
-
-
 def _call_gemini_with_pdf(prompt: str, pdf_bytes: bytes) -> str:
     """Gọi Gemini multimodal kèm file PDF nhỏ (các trang được chỉ định) để đọc được hình vẽ/sơ đồ."""
     from google.genai import types

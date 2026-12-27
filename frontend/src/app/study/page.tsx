@@ -1466,7 +1466,6 @@ function StudySpacePageContent() {
                     compactToolbar
                     hideFilename
                     onAskAIFromSelection={handleAskFromSelection}
-                    onCreateFlashcardFromSelection={() => {}}
                   />
                 )}
               </div>

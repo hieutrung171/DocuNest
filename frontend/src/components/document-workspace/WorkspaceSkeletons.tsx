@@ -80,17 +80,3 @@ export const QuizSkeleton: React.FC = () => {
     </div>
   );
 };
-
-export const FlashcardSkeleton: React.FC = () => {
-  return (
-    <div className="p-6 flex flex-col items-center justify-center space-y-4 animate-pulse">
-      <div className="h-4 bg-border-subtle rounded w-1/3"></div>
-      <div className="w-full max-w-md h-64 bg-border-default/60 rounded-2xl"></div>
-      <div className="flex gap-3 w-full max-w-md">
-        <div className="h-10 bg-border-subtle rounded-lg flex-1"></div>
-        <div className="h-10 bg-border-subtle rounded-lg flex-1"></div>
-        <div className="h-10 bg-border-subtle rounded-lg flex-1"></div>
-      </div>
-    </div>
-  );
-};

@@ -45,7 +45,6 @@ const EMPTY_PROGRESS: LearningProgress = {
   documentsReadCount: 0,
   quizzesCompletedCount: 0,
   quizAverageScore: 0,
-  flashcardsMasteredCount: 0,
   currentStreakDays: 0,
   longestStreakDays: 0,
   activityHistory: [],
@@ -241,7 +240,6 @@ export default function DashboardPage() {
             total_subjects: subjects.length,
             total_documents: documents.length + 1,
             total_quizzes: 0,
-            total_flashcards: 0,
           },
     );
     setProgress((prev) => ({
@@ -261,7 +259,6 @@ export default function DashboardPage() {
             total_subjects: subjects.length + 1,
             total_documents: documents.length,
             total_quizzes: 0,
-            total_flashcards: 0,
           },
     );
     showToast(`Đã tạo môn học "${newSubject.title}"`, 'success');
@@ -892,7 +889,7 @@ export default function DashboardPage() {
         title="Xóa tài liệu"
         description={
           confirmDeleteDoc
-            ? `Bạn có chắc muốn xóa tài liệu "${confirmDeleteDoc.title}" cùng toàn bộ tóm tắt, câu hỏi Quiz và Flashcard liên quan? Hành động này không thể hoàn tác.`
+            ? `Bạn có chắc muốn xóa tài liệu "${confirmDeleteDoc.title}" cùng toàn bộ tóm tắt, ghi chú và dữ liệu liên quan? Hành động này không thể hoàn tác.`
             : ''
         }
         confirmLabel="Xóa tài liệu"

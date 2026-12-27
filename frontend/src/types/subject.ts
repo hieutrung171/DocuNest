@@ -39,7 +39,6 @@ export interface Subject {
   createdAt?: string;
   totalDocuments?: number;
   totalQuizzes?: number;
-  totalFlashcards?: number;
   status?: 'active' | 'archived';
   icon?: string;
 }

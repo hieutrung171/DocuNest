@@ -9,7 +9,6 @@ export interface SubjectProgressBreakdown {
   documentsProcessed: number;
   quizzesTaken: number;
   averageScore: number;
-  flashcardsMastered: number;
   studyTimeMinutes: number;
 }
 
@@ -42,9 +41,6 @@ export interface LearningProgress {
 
   /** Điểm số trắc nghiệm trung bình (thang điểm 100%) */
   quizAverageScore: number;
-
-  /** Tổng số thẻ ghi nhớ đã thuộc thành thạo (mastered) */
-  flashcardsMasteredCount: number;
 
   /** Chuỗi ngày học liên tục hiện tại (Current Streak) */
   currentStreakDays: number;

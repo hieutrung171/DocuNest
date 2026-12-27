@@ -21,7 +21,6 @@ interface DocumentViewerProps {
   disableSelectionMenu?: boolean;
   onRunOcr?: () => void;
   onAskAIFromSelection: (text: string) => void;
-  onCreateFlashcardFromSelection: (text: string) => void;
 }
 
 export const DocumentViewer: React.FC<DocumentViewerProps> = ({
@@ -38,7 +37,6 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
   disableSelectionMenu = false,
   onRunOcr,
   onAskAIFromSelection,
-  onCreateFlashcardFromSelection,
 }) => {
   const { lang } = useLanguage();
   const isPdf = document.fileType === 'pdf' && Boolean(document.fileUrl);
@@ -235,7 +233,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               </h2>
               {!isReadOnlyViewer && !disableSelectionMenu && (
                 <p className="text-xs text-text-muted mt-1">
-                  {lang === 'en' ? 'Select text to ask a question or create a flashcard.' : 'Chọn văn bản để đặt câu hỏi hoặc tạo thẻ ghi nhớ.'}
+                  {lang === 'en' ? 'Select text to ask a question.' : 'Chọn văn bản để đặt câu hỏi với AI.'}
                 </p>
               )}
             </div>
@@ -302,10 +300,6 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
           selectedText={selectedText}
           onAskAI={(text) => {
             onAskAIFromSelection(text);
-            setSelectionPosition(null);
-          }}
-          onCreateFlashcard={(text) => {
-            onCreateFlashcardFromSelection(text);
             setSelectionPosition(null);
           }}
           onClose={() => setSelectionPosition(null)}

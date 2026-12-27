@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import hash_password, verify_password
-from app.models.ai_content import ChatMessage, Flashcard, QuizQuestion, Summary
+from app.models.ai_content import ChatMessage, QuizQuestion, Summary
 from app.models.document import Document
 from app.models.mock_exam_attempt import MockExamAttempt
 from app.models.subject import Subject
@@ -120,14 +120,6 @@ def get_my_stats(
         )
         or 0
     )
-    total_flashcards = (
-        db.scalar(
-            select(func.count(Flashcard.id)).where(
-                Flashcard.user_id == current_user.id
-            )
-        )
-        or 0
-    )
     total_mock_exams = (
         db.scalar(
             select(func.count(MockExamAttempt.id)).where(
@@ -140,7 +132,6 @@ def get_my_stats(
         total_subjects=total_subjects,
         total_documents=total_documents,
         total_quizzes=total_quizzes,
-        total_flashcards=total_flashcards,
         total_mock_exams=total_mock_exams,
     )
 
@@ -298,13 +289,6 @@ def export_my_data(
             .order_by(QuizQuestion.created_at.desc())
         )
     )
-    flashcards = list(
-        db.scalars(
-            select(Flashcard)
-            .where(Flashcard.user_id == current_user.id)
-            .order_by(Flashcard.created_at.desc())
-        )
-    )
     chat_messages = list(
         db.scalars(
             select(ChatMessage)
@@ -319,7 +303,6 @@ def export_my_data(
             "documents": len(documents),
             "summaries": len(summaries),
             "quiz_questions": len(quizzes),
-            "flashcards": len(flashcards),
             "chat_messages": len(chat_messages),
         },
         "user": {
@@ -385,19 +368,6 @@ def export_my_data(
                 "created_at": q.created_at.isoformat(),
             }
             for q in quizzes
-        ],
-        "flashcards": [
-            {
-                "id": f.id,
-                "document_id": f.document_id,
-                "subject_id": f.subject_id,
-                "front_content": f.front_content,
-                "back_content": f.back_content,
-                "hint": f.hint,
-                "mastery_level": f.mastery_level,
-                "created_at": f.created_at.isoformat(),
-            }
-            for f in flashcards
         ],
         "chat_messages": [
             {

@@ -143,7 +143,6 @@ export const CitationPreviewModal: React.FC<CitationPreviewModalProps> = ({
               disableSelectionMenu
               isReadOnlyViewer
               onAskAIFromSelection={() => {}}
-              onCreateFlashcardFromSelection={() => {}}
             />
           )}
         </div>

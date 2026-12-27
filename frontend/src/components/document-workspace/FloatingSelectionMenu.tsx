@@ -1,11 +1,10 @@
 import React from 'react';
-import { Bot, Layers, Sparkles } from 'lucide-react';
+import { Bot } from 'lucide-react';
 
 interface FloatingSelectionMenuProps {
   position: { x: number; y: number } | null;
   selectedText: string;
   onAskAI: (text: string) => void;
-  onCreateFlashcard: (text: string) => void;
   onClose: () => void;
 }
 
@@ -13,7 +12,6 @@ export const FloatingSelectionMenu: React.FC<FloatingSelectionMenuProps> = ({
   position,
   selectedText,
   onAskAI,
-  onCreateFlashcard,
   onClose,
 }) => {
   if (!position || !selectedText.trim()) return null;
@@ -39,20 +37,6 @@ export const FloatingSelectionMenu: React.FC<FloatingSelectionMenuProps> = ({
       >
         <Bot size={14} className="text-primary" />
         <span>Hỏi AI</span>
-      </button>
-
-      <div className="w-[1px] h-4 bg-border-default"></div>
-
-      <button
-        type="button"
-        onClick={() => {
-          onCreateFlashcard(selectedText);
-          onClose();
-        }}
-        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-text-primary hover:bg-cta-subtle hover:text-cta flex items-center gap-1.5 cursor-pointer transition-colors"
-      >
-        <Layers size={14} className="text-cta" />
-        <span>Tạo Flashcard</span>
       </button>
     </div>
   );
