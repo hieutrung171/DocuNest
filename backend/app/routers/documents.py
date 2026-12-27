@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -142,7 +143,12 @@ def _run_background_pdf_ocr(document_id: str, disk_path: Path) -> None:
     db = SessionLocal()
     try:
         doc = db.scalar(select(Document).where(Document.id == document_id))
-        if doc is None or not disk_path.is_file():
+        if doc is None:
+            return
+        if not disk_path.is_file():
+            doc.ai_status = "ready" if doc.extracted_text else "uploaded"
+            doc.processing_progress = 100
+            db.commit()
             return
 
         ocr_text, page_count, word_count = ocr_pdf_file_with_gemini(disk_path)
@@ -188,7 +194,26 @@ def list_documents(
     if subject_id and subject_id != "all":
         stmt = stmt.where(Document.subject_id == subject_id)
     stmt = stmt.order_by(Document.created_at.desc())
-    return list(db.scalars(stmt))
+    docs = list(db.scalars(stmt))
+
+    # Tự động gỡ kẹt các tài liệu đang ở trạng thái 'extracting' quá 3 phút (vd: server restart giữa chừng lúc chạy OCR)
+    stale_cutoff = datetime.now(timezone.utc) - timedelta(minutes=3)
+    recovered = False
+    for doc in docs:
+        if doc.ai_status == "extracting" and doc.created_at:
+            created_utc = (
+                doc.created_at
+                if doc.created_at.tzinfo is not None
+                else doc.created_at.replace(tzinfo=timezone.utc)
+            )
+            if created_utc < stale_cutoff:
+                doc.ai_status = "ready" if doc.extracted_text else "uploaded"
+                doc.processing_progress = 100
+                recovered = True
+    if recovered:
+        db.commit()
+
+    return docs
 
 
 @router.get("/shared-with-me", response_model=list[SharedDocumentItem])
