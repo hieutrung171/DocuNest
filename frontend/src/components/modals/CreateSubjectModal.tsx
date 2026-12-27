@@ -133,7 +133,7 @@ export const CreateSubjectModal: React.FC<CreateSubjectModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-[2px]"
+      className="dms-modal-backdrop"
       onClick={handleResetAndClose}
       role="dialog"
       aria-modal="true"
