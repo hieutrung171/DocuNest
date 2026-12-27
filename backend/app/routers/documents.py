@@ -382,12 +382,14 @@ async def upload_document(
     file_type, default_mime = ALLOWED_EXTENSIONS[ext]
     mime_type = (file.content_type or default_mime)[:120]
 
+    file_size = len(content)
     # 4. Lưu file gốc vào backend/uploads/documents/<user_id>/<uuid><ext>
     user_docs_dir = settings.upload_dir / "documents" / current_user.id
     user_docs_dir.mkdir(parents=True, exist_ok=True)
     stored_filename = f"{uuid4().hex}{ext}"
     disk_path = user_docs_dir / stored_filename
     disk_path.write_bytes(content)
+    del content
 
     storage_path = f"/uploads/documents/{current_user.id}/{stored_filename}"
 
@@ -412,7 +414,7 @@ async def upload_document(
         storage_path=storage_path,
         file_type=file_type,
         mime_type=mime_type,
-        file_size=len(content),
+        file_size=file_size,
         ai_status=ai_status,
         processing_progress=processing_progress,
         extracted_text=extracted_text,

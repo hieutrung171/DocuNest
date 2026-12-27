@@ -60,15 +60,25 @@ def chunk_text(text: str, chunk_size: int = 900, overlap: int = 150) -> list[str
     return chunks
 
 
+_chroma_client = None
+_chroma_collection = None
+
+
 def _get_collection():
+    global _chroma_client, _chroma_collection
+    if _chroma_collection is not None:
+        return _chroma_collection
+
     import chromadb
 
     settings.chroma_db_dir.mkdir(parents=True, exist_ok=True)
-    client = chromadb.PersistentClient(path=str(settings.chroma_db_dir))
-    return client.get_or_create_collection(
+    _chroma_client = chromadb.PersistentClient(path=str(settings.chroma_db_dir))
+    _chroma_collection = _chroma_client.get_or_create_collection(
         name=_COLLECTION_NAME,
         metadata={"hnsw:space": "cosine"},
+        embedding_function=None,
     )
+    return _chroma_collection
 
 
 def index_document_chunks(
