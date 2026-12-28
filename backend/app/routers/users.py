@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, timezone
 from pathlib import Path
 import shutil
@@ -220,18 +221,13 @@ async def upload_avatar(
             detail="Dung lượng ảnh tối đa là 5MB",
         )
 
-    ext = ALLOWED_AVATAR_CONTENT_TYPES[content_type]
-    avatars_dir = settings.upload_dir / "avatars"
-    avatars_dir.mkdir(parents=True, exist_ok=True)
-
-    filename = f"{current_user.id}_{uuid4().hex[:8]}{ext}"
-    file_path = avatars_dir / filename
-    file_path.write_bytes(content)
-
     # Clean up previous avatar file if stored locally
     _remove_local_avatar(current_user.avatar_url)
 
-    current_user.avatar_url = f"/uploads/avatars/{filename}"
+    # Lưu trực tiếp dưới dạng Data URI trong PostgreSQL để không bao giờ bị mất ảnh
+    # khi container trên cloud (như Render Free) khởi động lại hoặc redeploy.
+    encoded = base64.b64encode(content).decode("ascii")
+    current_user.avatar_url = f"data:{content_type};base64,{encoded}"
     db.add(current_user)
     db.commit()
     db.refresh(current_user)

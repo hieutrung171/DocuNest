@@ -70,6 +70,7 @@ export default function ProfilePage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isRemovingAvatar, setIsRemovingAvatar] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   // Redirect unauthenticated users
@@ -139,6 +140,54 @@ export default function ProfilePage() {
     }
   };
 
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [user?.avatar_url]);
+
+  const resizeAvatarImage = async (file: File): Promise<File> => {
+    if (file.type === 'image/gif') return file;
+    return new Promise((resolve) => {
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        try {
+          const targetSize = 256;
+          const canvas = document.createElement('canvas');
+          canvas.width = targetSize;
+          canvas.height = targetSize;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(file);
+            return;
+          }
+          const side = Math.min(img.width, img.height);
+          const sx = (img.width - side) / 2;
+          const sy = (img.height - side) / 2;
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) {
+                resolve(file);
+                return;
+              }
+              resolve(new File([blob], 'avatar.jpg', { type: 'image/jpeg' }));
+            },
+            'image/jpeg',
+            0.85
+          );
+        } catch {
+          resolve(file);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+  };
+
   const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -156,8 +205,10 @@ export default function ProfilePage() {
 
     try {
       setIsUploadingAvatar(true);
-      const updatedUser = await usersApi.uploadAvatar(file);
+      const optimizedFile = await resizeAvatarImage(file);
+      const updatedUser = await usersApi.uploadAvatar(optimizedFile);
       updateUserState(updatedUser);
+      setAvatarLoadError(false);
       setToast({ type: 'success', message: t('profile.avatarUpdated') });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t('common.errorGeneric');
@@ -394,11 +445,12 @@ export default function ProfilePage() {
                       className="w-20 h-20 rounded-2xl ring-4 ring-slate-100 dark:ring-zinc-800 text-white flex items-center justify-center text-2xl font-bold shrink-0 overflow-hidden shadow-sm"
                       style={{ backgroundColor: avatarColor }}
                     >
-                      {resolvedAvatar ? (
+                      {resolvedAvatar && !avatarLoadError ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={resolvedAvatar}
                           alt={displayName}
+                          onError={() => setAvatarLoadError(true)}
                           className="w-full h-full object-cover"
                         />
                       ) : (

@@ -18,7 +18,7 @@ class UserUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     full_name: str | None = Field(default=None, min_length=1, max_length=120)
     username: str | None = Field(default=None, max_length=64)
-    avatar_url: str | None = Field(default=None, max_length=500)
+    avatar_url: str | None = Field(default=None, max_length=500_000)
     avatar_color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
     preferences: UserPreferences | None = None
 

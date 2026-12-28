@@ -52,7 +52,12 @@ export const Header: React.FC<HeaderProps> = ({
   const { t } = useLanguage();
   const pathname = usePathname();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [user?.avatar_url]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -160,11 +165,12 @@ export const Header: React.FC<HeaderProps> = ({
                 className="w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-bold shadow-xs overflow-hidden shrink-0"
                 style={{ backgroundColor: user.avatar_color || '#0D9488' }}
               >
-                {user.avatar_url ? (
+                {user.avatar_url && !avatarLoadError ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={resolveMediaUrl(user.avatar_url) || ''}
                     alt={user.name}
+                    onError={() => setAvatarLoadError(true)}
                     className="w-full h-full object-cover"
                   />
                 ) : (
