@@ -296,7 +296,7 @@ def google_login():
     params = urlencode(
         {
             "client_id": settings.google_client_id,
-            "redirect_uri": settings.google_redirect_uri,
+            "redirect_uri": settings.effective_google_redirect_uri,
             "response_type": "code",
             "scope": "openid email profile",
             "access_type": "offline",
@@ -338,7 +338,7 @@ async def google_callback(
                     "code": code,
                     "client_id": settings.google_client_id,
                     "client_secret": settings.google_client_secret,
-                    "redirect_uri": settings.google_redirect_uri,
+                    "redirect_uri": settings.effective_google_redirect_uri,
                     "grant_type": "authorization_code",
                 },
             )

@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: str | None = None
     google_redirect_uri: str = "http://localhost:8000/auth/google/callback"
+    render_external_url: str | None = None
     frontend_url: str = "http://localhost:3000"
     cors_origins: str = (
         "http://localhost:3000,"
@@ -58,6 +59,18 @@ class Settings(BaseSettings):
         if fe and fe not in origins:
             origins.append(fe)
         return origins
+
+    @property
+    def effective_google_redirect_uri(self) -> str:
+        uri = (self.google_redirect_uri or "").strip()
+        render_url = (self.render_external_url or "").strip().rstrip("/")
+        if render_url and (
+            not uri
+            or uri.startswith("http://localhost")
+            or uri.startswith("http://127.0.0.1")
+        ):
+            return f"{render_url}/auth/google/callback"
+        return uri
 
     @property
     def effective_jwt_secret(self) -> str:
