@@ -9,7 +9,6 @@ interface SystemSettings {
   maxFileSizeMb: number;
   dailyAiQuota: number;
   allowRegistration: boolean;
-  autoOcr: boolean;
 }
 
 const STORAGE_KEY = 'docunest_admin_system_settings';
@@ -18,7 +17,6 @@ const DEFAULT_SETTINGS: SystemSettings = {
   maxFileSizeMb: 50,
   dailyAiQuota: 100,
   allowRegistration: true,
-  autoOcr: true,
 };
 
 export default function AdminSettingsPage() {
@@ -46,10 +44,6 @@ export default function AdminSettingsPage() {
             typeof parsed.allowRegistration === 'boolean'
               ? parsed.allowRegistration
               : DEFAULT_SETTINGS.allowRegistration,
-          autoOcr:
-            typeof parsed.autoOcr === 'boolean'
-              ? parsed.autoOcr
-              : DEFAULT_SETTINGS.autoOcr,
         });
       }
     } catch {
@@ -65,7 +59,6 @@ export default function AdminSettingsPage() {
       maxFileSizeMb: Math.min(200, Math.max(1, Number(settings.maxFileSizeMb) || 50)),
       dailyAiQuota: Math.min(1000, Math.max(10, Number(settings.dailyAiQuota) || 100)),
       allowRegistration: settings.allowRegistration,
-      autoOcr: settings.autoOcr,
     };
     setSettings(clamped);
     try {
@@ -204,41 +197,6 @@ export default function AdminSettingsPage() {
             <span
               className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
                 settings.allowRegistration ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-
-        {/* Auto OCR */}
-        <div className="p-6 flex items-center justify-between gap-4">
-          <div className="space-y-1 max-w-xl">
-            <p className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-              {t('admin.autoOcrLabel')}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              {t('admin.autoOcrDesc')}
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.autoOcr}
-            disabled={!hydrated}
-            onClick={() =>
-              setSettings((prev) => ({
-                ...prev,
-                autoOcr: !prev.autoOcr,
-              }))
-            }
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer focus:outline-none ${
-              settings.autoOcr
-                ? 'bg-sky-600 dark:bg-sky-500'
-                : 'bg-slate-200 dark:bg-zinc-700'
-            }`}
-          >
-            <span
-              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
-                settings.autoOcr ? 'translate-x-5' : 'translate-x-0'
               }`}
             />
           </button>
