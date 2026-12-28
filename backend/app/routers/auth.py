@@ -42,29 +42,84 @@ RESET_CODE_EXPIRE_MINUTES = 10
 
 
 def _send_reset_email(to_email: str, user_name: str, otp: str) -> bool:
-    """Gửi email mã OTP qua SMTP nếu đã cấu hình trong backend/.env."""
-    if not (settings.smtp_host and settings.smtp_user and settings.smtp_password):
-        return False
-
-    msg = EmailMessage()
-    msg["Subject"] = f"[DocuNest] Mã xác nhận đặt lại mật khẩu: {otp}"
-    msg["From"] = settings.smtp_from_email or settings.smtp_user
-    msg["To"] = to_email
-    msg.set_content(
+    """Gửi email mã OTP qua Resend HTTPS API (ưu tiên cho cloud) hoặc SMTP."""
+    subject = f"[DocuNest] Mã xác nhận đặt lại mật khẩu: {otp}"
+    plain_body = (
         f"Xin chào {user_name},\n\n"
         f"Mã xác nhận đặt lại mật khẩu DocuNest của bạn là: {otp}\n"
         f"Mã có hiệu lực trong {RESET_CODE_EXPIRE_MINUTES} phút.\n\n"
         f"Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.\n"
         f"— DocuNest"
     )
+    html_body = f"""
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #0f172a;">
+      <h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 700;">Đặt lại mật khẩu DocuNest</h2>
+      <p style="margin: 0 0 16px; font-size: 14px; color: #475569; line-height: 1.6;">
+        Xin chào <strong>{user_name}</strong>, nhập mã xác nhận 6 chữ số dưới đây để đặt lại mật khẩu của bạn:
+      </p>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; text-align: center; margin: 20px 0;">
+        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 32px; font-weight: 800; letter-spacing: 0.25em; color: #0f172a;">{otp}</span>
+      </div>
+      <p style="margin: 0; font-size: 12px; color: #64748b; line-height: 1.5;">
+        Mã có hiệu lực trong {RESET_CODE_EXPIRE_MINUTES} phút. Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.
+      </p>
+    </div>
+    """.strip()
+
+    # 1. Ưu tiên Resend HTTPS API (không bị chặn port SMTP trên Render Free)
+    resend_key = (settings.resend_api_key or "").strip()
+    if resend_key:
+        from_addr = (
+            (settings.resend_from_email or "").strip()
+            or (settings.smtp_from_email or "").strip()
+            or "DocuNest <onboarding@resend.dev>"
+        )
+        try:
+            res = httpx.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {resend_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "from": from_addr,
+                    "to": [to_email],
+                    "subject": subject,
+                    "text": plain_body,
+                    "html": html_body,
+                },
+                timeout=12.0,
+            )
+            if 200 <= res.status_code < 300:
+                return True
+            print(f"[DocuNest Resend Error] status={res.status_code} body={res.text}")
+        except Exception as exc:
+            print(f"[DocuNest Resend Exception] {exc}")
+
+    # 2. Fallback sang SMTP (hỗ trợ cả SSL port 465 và STARTTLS port 587)
+    if not (settings.smtp_host and settings.smtp_user and settings.smtp_password):
+        return False
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = settings.smtp_from_email or settings.smtp_user
+    msg["To"] = to_email
+    msg.set_content(plain_body)
+    msg.add_alternative(html_body, subtype="html")
 
     try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
-            server.starttls()
-            server.login(settings.smtp_user, settings.smtp_password)
-            server.send_message(msg)
+        if settings.smtp_port == 465:
+            with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=12) as server:
+                server.login(settings.smtp_user, settings.smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=12) as server:
+                server.starttls()
+                server.login(settings.smtp_user, settings.smtp_password)
+                server.send_message(msg)
         return True
-    except Exception:
+    except Exception as exc:
+        print(f"[DocuNest SMTP Exception] {exc}")
         return False
 
 

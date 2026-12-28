@@ -3,17 +3,22 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, ArrowLeft, CheckCircle2 } from 'lucide-react';
-import { DocuNestLogo } from '@/components/common/DocuNestLogo';
-import { LanguageToggle } from '@/components/common/LanguageToggle';
+import { Eye, EyeOff, ArrowLeft, CheckCircle2, Mail, KeyRound, Loader2 } from 'lucide-react';
+import { AuthLayout } from '@/components/auth/AuthLayout';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { authApi } from '@/lib/api';
 
 type ResetStep = 'email' | 'verify' | 'done';
 
+const INPUT_CLASS =
+  'h-11 w-full px-3.5 text-sm text-neutral-900 dark:text-neutral-100 bg-neutral-50/80 dark:bg-neutral-800/50 border border-neutral-200/90 dark:border-neutral-700/80 rounded-xl placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:bg-white dark:focus:bg-neutral-900 focus:border-neutral-900 dark:focus:border-neutral-300 focus:ring-2 focus:ring-neutral-900/10 dark:focus:ring-white/10 transition-all';
+
+const PRIMARY_BTN_CLASS =
+  'w-full h-11 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-white dark:hover:bg-neutral-200 dark:text-neutral-900 text-sm font-medium transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-2';
+
 export default function ForgotPasswordPage() {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   const [step, setStep] = useState<ResetStep>('email');
   const [email, setEmail] = useState('');
@@ -44,7 +49,11 @@ export default function ForgotPasswordPage() {
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setErrorMsg('Vui lòng nhập địa chỉ email hợp lệ.');
+      setErrorMsg(
+        lang === 'en'
+          ? 'Please enter a valid email address.'
+          : 'Vui lòng nhập địa chỉ email hợp lệ.'
+      );
       return;
     }
 
@@ -58,7 +67,9 @@ export default function ForgotPasswordPage() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Không thể gửi yêu cầu đặt lại mật khẩu. Vui lòng thử lại.'
+          : lang === 'en'
+            ? 'Could not send reset request. Please try again.'
+            : 'Không thể gửi yêu cầu đặt lại mật khẩu. Vui lòng thử lại.'
       );
     } finally {
       setIsSubmitting(false);
@@ -70,15 +81,27 @@ export default function ForgotPasswordPage() {
     setErrorMsg(null);
 
     if (!/^\d{6}$/.test(otp.trim())) {
-      setErrorMsg('Mã xác nhận phải gồm đúng 6 chữ số.');
+      setErrorMsg(
+        lang === 'en'
+          ? 'Verification code must be exactly 6 digits.'
+          : 'Mã xác nhận phải gồm đúng 6 chữ số.'
+      );
       return;
     }
     if (newPassword.length < 6) {
-      setErrorMsg('Mật khẩu mới cần có tối thiểu 6 ký tự.');
+      setErrorMsg(
+        lang === 'en'
+          ? 'New password must be at least 6 characters.'
+          : 'Mật khẩu mới cần có tối thiểu 6 ký tự.'
+      );
       return;
     }
     if (newPassword !== confirmPassword) {
-      setErrorMsg('Mật khẩu xác nhận không khớp.');
+      setErrorMsg(
+        lang === 'en'
+          ? 'Password confirmation does not match.'
+          : 'Mật khẩu xác nhận không khớp.'
+      );
       return;
     }
 
@@ -95,123 +118,146 @@ export default function ForgotPasswordPage() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Đặt lại mật khẩu thất bại. Vui lòng kiểm tra lại mã xác nhận.'
+          : lang === 'en'
+            ? 'Password reset failed. Please check your code.'
+            : 'Đặt lại mật khẩu thất bại. Vui lòng kiểm tra lại mã xác nhận.'
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const cardTitle =
+    step === 'email'
+      ? t('auth.forgotTitle')
+      : step === 'verify'
+        ? lang === 'en'
+          ? 'Reset your password'
+          : 'Đặt lại mật khẩu'
+        : lang === 'en'
+          ? 'Password updated'
+          : 'Đặt lại mật khẩu thành công';
+
   return (
-    <div className="min-h-screen w-full bg-white flex flex-col justify-between py-12 px-6">
-      {/* Top Brand Logo & Language Toggle */}
-      <div className="w-full max-w-[360px] mx-auto flex items-center justify-between gap-2">
-        <Link href="/" className="inline-flex items-center group">
-          <DocuNestLogo variant="full" size="md" />
-        </Link>
-        <LanguageToggle variant="light" />
-      </div>
+    <AuthLayout activeTab="login" title={cardTitle}>
+      {step === 'email' && (
+        <div className="space-y-4">
+          <p className="-mt-3 text-sm text-neutral-500 dark:text-neutral-400 leading-relaxed">
+            {t('auth.forgotSubtitle')}
+          </p>
 
-      {/* Main Content */}
-      <main className="w-full max-w-[360px] mx-auto my-auto space-y-6">
-        {step === 'email' && (
-          <>
-            <div className="space-y-1.5">
-              <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
-                {t('auth.forgotTitle')}
-              </h1>
-              <p className="text-sm text-neutral-500 leading-relaxed">
-                {t('auth.forgotSubtitle')}
-              </p>
+          {errorMsg && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-red-50/90 dark:bg-red-500/10 border border-red-200/80 dark:border-red-500/20 text-xs text-red-600 dark:text-red-400 leading-relaxed">
+              {errorMsg}
             </div>
+          )}
 
-            {errorMsg && (
-              <div className="p-3 rounded-md bg-red-50 border border-red-200/80 text-xs text-red-600 leading-relaxed">
-                {errorMsg}
-              </div>
-            )}
-
-            <form onSubmit={handleRequestOtp} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                  Email
-                </label>
+          <form onSubmit={handleRequestOtp} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                Email
+              </label>
+              <div className="relative">
+                <Mail
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 dark:text-neutral-500 pointer-events-none"
+                />
                 <input
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="sinhvien@edu.vn"
-                  className="h-10 w-full px-3 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
+                  className={`${INPUT_CLASS} pl-10`}
                   autoFocus
                 />
               </div>
-
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="h-10 w-full rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-sm font-medium transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 active:scale-[0.99]"
-              >
-                {isSubmitting ? (
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  'Gửi mã xác nhận'
-                )}
-              </button>
-            </form>
-
-            <p className="text-center text-xs text-neutral-500 pt-1">
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-1.5 font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
-              >
-                <ArrowLeft size={13} />
-                <span>Quay lại đăng nhập</span>
-              </Link>
-            </p>
-          </>
-        )}
-
-        {step === 'verify' && (
-          <>
-            <div className="space-y-1.5">
-              <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
-                Đặt lại mật khẩu
-              </h1>
-              <p className="text-sm text-neutral-500 leading-relaxed">
-                Nhập mã 6 chữ số dành cho <strong className="font-medium text-neutral-800">{email}</strong> và tạo mật khẩu mới.
-              </p>
             </div>
 
-            {infoMsg && (
-              <div className="p-3 rounded-md bg-emerald-50 border border-emerald-200/80 text-xs text-emerald-700 leading-relaxed space-y-1">
-                <div>{infoMsg}</div>
-                {devOtp && (
-                  <div className="pt-1 font-mono text-neutral-900">
-                    Mã xác nhận cục bộ:{' '}
-                    <button
-                      type="button"
-                      onClick={() => setOtp(devOtp)}
-                      className="font-bold underline underline-offset-2 cursor-pointer text-[#0D9488]"
-                      title="Nhấn để điền nhanh mã OTP"
-                    >
-                      {devOtp}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className={PRIMARY_BTN_CLASS}
+            >
+              {isSubmitting ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <span>
+                  {lang === 'en' ? 'Send verification code' : 'Gửi mã xác nhận'}
+                </span>
+              )}
+            </button>
+          </form>
 
-            {errorMsg && (
-              <div className="p-3 rounded-md bg-red-50 border border-red-200/80 text-xs text-red-600 leading-relaxed">
-                {errorMsg}
-              </div>
-            )}
+          <div className="pt-2 text-center">
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors"
+            >
+              <ArrowLeft size={13} />
+              <span>{lang === 'en' ? 'Back to sign in' : 'Quay lại đăng nhập'}</span>
+            </Link>
+          </div>
+        </div>
+      )}
 
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                  Mã xác nhận (6 chữ số)
-                </label>
+      {step === 'verify' && (
+        <div className="space-y-4">
+          <p className="-mt-3 text-sm text-neutral-500 dark:text-neutral-400 leading-relaxed">
+            {lang === 'en' ? (
+              <>
+                Enter the 6-digit code sent to{' '}
+                <strong className="font-medium text-neutral-900 dark:text-neutral-100">
+                  {email}
+                </strong>{' '}
+                and choose a new password.
+              </>
+            ) : (
+              <>
+                Nhập mã 6 chữ số dành cho{' '}
+                <strong className="font-medium text-neutral-900 dark:text-neutral-100">
+                  {email}
+                </strong>{' '}
+                và tạo mật khẩu mới.
+              </>
+            )}
+          </p>
+
+          {infoMsg && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-sky-50/90 dark:bg-sky-500/10 border border-sky-200/80 dark:border-sky-500/20 text-xs text-sky-700 dark:text-sky-300 leading-relaxed space-y-1">
+              <div>{infoMsg}</div>
+              {devOtp && (
+                <div className="pt-1 font-mono text-neutral-900 dark:text-neutral-100">
+                  {lang === 'en' ? 'Local OTP:' : 'Mã xác nhận cục bộ:'}{' '}
+                  <button
+                    type="button"
+                    onClick={() => setOtp(devOtp)}
+                    className="font-bold underline underline-offset-2 cursor-pointer text-sky-600 dark:text-sky-400"
+                    title={lang === 'en' ? 'Click to fill OTP' : 'Nhấn để điền nhanh mã OTP'}
+                  >
+                    {devOtp}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-red-50/90 dark:bg-red-500/10 border border-red-200/80 dark:border-red-500/20 text-xs text-red-600 dark:text-red-400 leading-relaxed">
+              {errorMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleResetPassword} className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                {lang === 'en' ? 'Verification code (6 digits)' : 'Mã xác nhận (6 chữ số)'}
+              </label>
+              <div className="relative">
+                <KeyRound
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 dark:text-neutral-500 pointer-events-none"
+                />
                 <input
                   type="text"
                   inputMode="numeric"
@@ -219,114 +265,108 @@ export default function ForgotPasswordPage() {
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="000000"
-                  className="h-10 w-full px-3 text-sm font-mono tracking-[0.25em] text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
+                  className={`${INPUT_CLASS} pl-10 font-mono tracking-[0.28em] tabular-nums`}
                   autoFocus
                 />
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                  Mật khẩu mới
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Tối thiểu 6 ký tự"
-                    className="h-10 w-full pl-3 pr-10 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    tabIndex={-1}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 cursor-pointer p-0.5"
-                    title={showPassword ? 'Ẩn mật khẩu' : 'Hiển thị mật khẩu'}
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1.5">
-                  Xác nhận mật khẩu mới
-                </label>
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                {lang === 'en' ? 'New password' : 'Mật khẩu mới'}
+              </label>
+              <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Nhập lại mật khẩu mới"
-                  className="h-10 w-full px-3 text-sm text-neutral-900 bg-white border border-neutral-200 rounded-md placeholder:text-neutral-400 focus:outline-none focus:border-[#0D9488] focus:ring-1 focus:ring-[#0D9488] transition-colors"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder={lang === 'en' ? 'At least 6 characters' : 'Tối thiểu 6 ký tự'}
+                  className={`${INPUT_CLASS} pr-10`}
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  tabIndex={-1}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer p-0.5 transition-colors"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
               </div>
-
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="h-10 w-full rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-sm font-medium transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50 active:scale-[0.99]"
-              >
-                {isSubmitting ? (
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  'Đặt lại mật khẩu'
-                )}
-              </button>
-            </form>
-
-            <div className="flex items-center justify-between text-xs text-neutral-500 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setStep('email');
-                  setErrorMsg(null);
-                }}
-                className="hover:text-neutral-900 transition-colors cursor-pointer"
-              >
-                Đổi email khác
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={(e) => void handleRequestOtp(e as unknown as React.FormEvent)}
-                className="font-medium text-neutral-900 hover:underline underline-offset-4 cursor-pointer disabled:opacity-50"
-              >
-                Gửi lại mã
-              </button>
-            </div>
-          </>
-        )}
-
-        {step === 'done' && (
-          <div className="space-y-5 text-center">
-            <div className="w-11 h-11 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-600 flex items-center justify-center mx-auto">
-              <CheckCircle2 size={22} />
             </div>
 
-            <div className="space-y-1.5">
-              <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
-                Đặt lại mật khẩu thành công
-              </h1>
-              <p className="text-sm text-neutral-500 leading-relaxed">
-                Mật khẩu của bạn đã được cập nhật. Bạn có thể đăng nhập lại ngay bây giờ.
-              </p>
+            <div>
+              <label className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                {lang === 'en' ? 'Confirm new password' : 'Xác nhận mật khẩu mới'}
+              </label>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder={lang === 'en' ? 'Re-enter new password' : 'Nhập lại mật khẩu mới'}
+                className={INPUT_CLASS}
+              />
             </div>
 
             <button
-              type="button"
-              onClick={() => router.push('/login')}
-              className="h-10 w-full rounded-md bg-[#0D9488] hover:bg-[#0F766E] text-white text-sm font-medium transition-colors flex items-center justify-center cursor-pointer"
+              type="submit"
+              disabled={isSubmitting}
+              className={PRIMARY_BTN_CLASS}
             >
-              Đăng nhập ngay
+              {isSubmitting ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <span>{lang === 'en' ? 'Reset password' : 'Đặt lại mật khẩu'}</span>
+              )}
+            </button>
+          </form>
+
+          <div className="flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setStep('email');
+                setErrorMsg(null);
+              }}
+              className="hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors cursor-pointer"
+            >
+              {lang === 'en' ? 'Use another email' : 'Đổi email khác'}
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={(e) => void handleRequestOtp(e as unknown as React.FormEvent)}
+              className="font-medium text-neutral-900 dark:text-neutral-100 hover:underline underline-offset-4 cursor-pointer disabled:opacity-50"
+            >
+              {lang === 'en' ? 'Resend code' : 'Gửi lại mã'}
             </button>
           </div>
-        )}
-      </main>
+        </div>
+      )}
 
-      {/* Bottom Legal Note */}
-      <footer className="w-full max-w-[360px] mx-auto text-center text-[11px] text-neutral-400">
-        Bằng việc tiếp tục, bạn đồng ý với Điều khoản dịch vụ và Chính sách bảo mật của DocuNest.
-      </footer>
-    </div>
+      {step === 'done' && (
+        <div className="space-y-5 text-center pt-1">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/70 dark:border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+            <CheckCircle2 size={24} />
+          </div>
+
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 leading-relaxed">
+            {lang === 'en'
+              ? 'Your password has been updated. You can sign in now.'
+              : 'Mật khẩu của bạn đã được cập nhật. Bạn có thể đăng nhập lại ngay bây giờ.'}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => router.push('/login')}
+            className={PRIMARY_BTN_CLASS}
+          >
+            {lang === 'en' ? 'Sign in now' : 'Đăng nhập ngay'}
+          </button>
+        </div>
+      )}
+    </AuthLayout>
   );
 }
