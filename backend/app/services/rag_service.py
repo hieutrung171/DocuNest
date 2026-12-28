@@ -64,8 +64,16 @@ _chroma_client = None
 _chroma_collection = None
 
 
+def _is_chroma_disabled() -> bool:
+    """Tắt ChromaDB cục bộ trên Render Free (512MB RAM + ổ đĩa tạm) để tránh OOM;
+    hệ thống tự động dùng bộ truy xuất Hybrid RAG thuần Python đọc trực tiếp từ PostgreSQL."""
+    return bool((settings.render_external_url or "").strip())
+
+
 def _get_collection():
     global _chroma_client, _chroma_collection
+    if _is_chroma_disabled():
+        return None
     if _chroma_collection is not None:
         return _chroma_collection
 
@@ -117,6 +125,8 @@ def index_document_chunks(
 
     try:
         collection = _get_collection()
+        if collection is None:
+            return len(paged_chunks)
         collection.delete(where={"document_id": document_id})
         ids = [f"{document_id}_chunk_{i}" for i in range(len(paged_chunks))]
         docs_text = [body for _, body in paged_chunks]
@@ -146,6 +156,8 @@ def delete_document_chunks(document_id: str) -> None:
     """Xóa vector chunks của tài liệu khỏi ChromaDB."""
     try:
         collection = _get_collection()
+        if collection is None:
+            return
         collection.delete(where={"document_id": document_id})
     except Exception:
         pass
@@ -155,6 +167,8 @@ def delete_user_chunks(user_id: str) -> None:
     """Xóa toàn bộ vector chunks của người dùng khỏi ChromaDB khi xóa tài khoản."""
     try:
         collection = _get_collection()
+        if collection is None:
+            return
         collection.delete(where={"user_id": user_id})
     except Exception:
         pass
@@ -180,6 +194,8 @@ def query_relevant_chunks(
 
     try:
         collection = _get_collection()
+        if collection is None:
+            return []
         results = collection.query(
             query_embeddings=_embed_texts([query]),
             n_results=top_k,

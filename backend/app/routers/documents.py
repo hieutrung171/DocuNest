@@ -1,3 +1,4 @@
+import gc
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -450,6 +451,7 @@ async def upload_document(
     db.commit()
     del content
     db.refresh(doc)
+    gc.collect()
 
     # 7. Nếu là PDF scan thì chạy nền Gemini OCR; ngược lại chỉ mục ChromaDB ngay ở nền
     if should_auto_ocr:
