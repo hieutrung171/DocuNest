@@ -31,15 +31,15 @@ function getSystemTheme(): ThemeMode {
 }
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [themePreference, setPreferenceState] = useState<ThemePreference>('system');
+  const [themePreference, setPreferenceState] = useState<ThemePreference>('light');
   const [theme, setThemeState] = useState<ThemeMode>('light');
 
-  // Khởi tạo từ localStorage
+  // Khởi tạo từ localStorage (mặc định luôn là giao diện Sáng)
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
       const pref: ThemePreference =
-        saved === 'dark' || saved === 'light' || saved === 'system' ? saved : 'system';
+        saved === 'dark' || saved === 'light' || saved === 'system' ? saved : 'light';
       const resolved = pref === 'system' ? getSystemTheme() : pref;
       setPreferenceState(pref);
       setThemeState(resolved);
