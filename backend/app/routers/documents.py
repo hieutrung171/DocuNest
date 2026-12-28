@@ -414,7 +414,6 @@ async def upload_document(
     stored_filename = f"{uuid4().hex}{ext}"
     disk_path = user_docs_dir / stored_filename
     disk_path.write_bytes(content)
-    del content
 
     storage_path = f"/uploads/documents/{current_user.id}/{stored_filename}"
 
@@ -430,7 +429,7 @@ async def upload_document(
 
     clean_title = (title or "").strip() or Path(original_name).stem or original_name
 
-    # 6. Lưu bản ghi vào PostgreSQL
+    # 6. Lưu bản ghi + nội dung tệp gốc vào PostgreSQL (bền vững khi Render restart)
     doc = Document(
         user_id=current_user.id,
         subject_id=subject.id,
@@ -440,6 +439,7 @@ async def upload_document(
         file_type=file_type,
         mime_type=mime_type,
         file_size=file_size,
+        file_data=content,
         ai_status=ai_status,
         processing_progress=processing_progress,
         extracted_text=extracted_text,
@@ -448,6 +448,7 @@ async def upload_document(
     )
     db.add(doc)
     db.commit()
+    del content
     db.refresh(doc)
 
     # 7. Nếu là PDF scan thì chạy nền Gemini OCR; ngược lại chỉ mục ChromaDB ngay ở nền
@@ -483,10 +484,14 @@ def run_document_ocr(
 
     disk_path = _resolve_disk_path(doc.storage_path)
     if not disk_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy tệp PDF gốc trên máy chủ.",
-        )
+        if doc.file_data:
+            disk_path.parent.mkdir(parents=True, exist_ok=True)
+            disk_path.write_bytes(doc.file_data)
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy tệp PDF gốc trên máy chủ.",
+            )
 
     ocr_text, page_count, word_count = ocr_pdf_file_with_gemini(disk_path)
     if not ocr_text:
@@ -743,10 +748,14 @@ def download_document(
         )
     disk_path = _resolve_disk_path(doc.storage_path)
     if not disk_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Không tìm thấy tệp gốc trên máy chủ",
-        )
+        if doc.file_data:
+            disk_path.parent.mkdir(parents=True, exist_ok=True)
+            disk_path.write_bytes(doc.file_data)
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy tệp gốc trên máy chủ",
+            )
     return FileResponse(
         path=str(disk_path),
         media_type=doc.mime_type,
