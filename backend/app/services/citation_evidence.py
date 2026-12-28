@@ -45,5 +45,13 @@ def resolve_citations(answer: str, chunks: list[dict], attached_pages: list[int]
             })
         return ""
 
-    clean = re.sub(r"[ \t]*\[\[S(\d{1,4})\|([^\n]*?)\]\]", resolve, answer)
+    # Chấp nhận cả [[S4|...]], [[S#4|...]], [[S 4|...]] hoặc ngoặc đơn [S#4|...]
+    clean = re.sub(
+        r"[ \t]*\[{1,2}S\s*#?\s*(\d{1,4})\s*\|([^\n\]]*?)\]{1,2}",
+        resolve,
+        answer,
+        flags=re.IGNORECASE,
+    )
+    # Dọn nốt mọi thẻ nội bộ bị lỗi cú pháp nếu LLM sinh lệch định dạng
+    clean = re.sub(r"[ \t]*\[\[S[^\n\]]*\]\]", "", clean, flags=re.IGNORECASE)
     return clean.strip(), citations
