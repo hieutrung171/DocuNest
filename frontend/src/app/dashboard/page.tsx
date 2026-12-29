@@ -141,7 +141,8 @@ export default function DashboardPage() {
   const [activeNavTab, setActiveNavTab] = useState<'home' | 'all' | 'progress'>('home');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
-  // Sync ?tab=all or ?subject=<id> when navigated from another page via Sidebar
+  // Sync ?tab=all or ?subject=<id> when navigated from another page via Sidebar or Back button
+  const hasHydratedUrlRef = useRef(false);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -153,7 +154,23 @@ export default function DashboardPage() {
     } else if (params.get('tab') === 'all') {
       setActiveNavTab('all');
     }
+    hasHydratedUrlRef.current = true;
   }, []);
+
+  // Keep browser URL synced with current tab/subject so Back from /documents/[id] returns to exact view
+  useEffect(() => {
+    if (typeof window === 'undefined' || !hasHydratedUrlRef.current) return;
+    const nextUrl =
+      selectedSubjectId && selectedSubjectId !== 'all'
+        ? `/dashboard?subject=${encodeURIComponent(selectedSubjectId)}`
+        : activeNavTab === 'all'
+          ? '/dashboard?tab=all'
+          : '/dashboard';
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (currentUrl !== nextUrl) {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [activeNavTab, selectedSubjectId]);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
@@ -417,9 +434,6 @@ export default function DashboardPage() {
           setActiveNavTab(tab);
           if (tab === 'home') {
             setSelectedSubjectId('all');
-            if (typeof window !== 'undefined' && window.location.search) {
-              window.history.replaceState(null, '', '/');
-            }
           }
         }}
         onOpenCreateSubject={() => {
