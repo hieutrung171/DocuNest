@@ -302,21 +302,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </Link>
 
             <Link
-              href="/mock-exam"
-              onClick={onCloseMobile}
-              className={`nav-item group w-full text-left cursor-pointer ${isMockExam ? 'active' : ''}`}
-              title={t('nav.mockExamTooltip')}
-            >
-              <ClipboardCheck
-                size={16}
-                className={`shrink-0 transition-colors ${
-                  isMockExam ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
-                }`}
-              />
-              {!isCollapsed && <span className="truncate">{t('nav.mockExam')}</span>}
-            </Link>
-
-            <Link
               href="/chat"
               onClick={onCloseMobile}
               className={`nav-item group w-full text-left cursor-pointer ${isChat ? 'active' : ''}`}
@@ -329,6 +314,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               />
               {!isCollapsed && <span className="truncate">{t('nav.chat')}</span>}
+            </Link>
+
+            <Link
+              href="/mock-exam"
+              onClick={onCloseMobile}
+              className={`nav-item group w-full text-left cursor-pointer ${isMockExam ? 'active' : ''}`}
+              title={t('nav.mockExamTooltip')}
+            >
+              <ClipboardCheck
+                size={16}
+                className={`shrink-0 transition-colors ${
+                  isMockExam ? 'text-sky-700 dark:text-sky-300' : 'text-slate-400 dark:text-zinc-400 group-hover:text-text-primary'
+                }`}
+              />
+              {!isCollapsed && <span className="truncate">{t('nav.mockExam')}</span>}
             </Link>
 
             <Link
